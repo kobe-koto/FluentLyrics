@@ -193,6 +193,8 @@ class Translations$about$en {
 	/// en: 'Flutter and third-party package notices'
 	String get openSourceLicensesSubtitle => 'Flutter and third-party package notices';
 
+	late final Translations$about$licensesPage$en licensesPage = Translations$about$licensesPage$en.internal(_root);
+
 	/// en: 'Copy diagnostic info'
 	String get diagnostics => 'Copy diagnostic info';
 
@@ -1038,6 +1040,30 @@ class Translations$about$providers$en {
 	late final Translations$about$providers$qqmusic$en qqmusic = Translations$about$providers$qqmusic$en.internal(_root);
 	late final Translations$about$providers$lrclib$en lrclib = Translations$about$providers$lrclib$en.internal(_root);
 	late final Translations$about$providers$llm$en llm = Translations$about$providers$llm$en.internal(_root);
+}
+
+// Path: about.licensesPage
+class Translations$about$licensesPage$en {
+	Translations$about$licensesPage$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'All'
+	String get all => 'All';
+
+	/// en: 'Others'
+	String get others => 'Others';
+
+	/// en: 'Mixed'
+	String get mixed => 'Mixed';
+
+	/// en: '{{count}} entries'
+	String entriesLabel({required Object count}) => '${count} entries';
+
+	/// en: 'No license information available'
+	String get empty => 'No license information available';
 }
 
 // Path: about.diagnosticsPage

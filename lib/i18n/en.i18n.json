@@ -305,6 +305,13 @@
     "legal": "Legal",
     "openSourceLicenses": "Open-source licenses",
     "openSourceLicensesSubtitle": "Flutter and third-party package notices",
+    "licensesPage": {
+      "all": "All",
+      "others": "Others",
+      "mixed": "Mixed",
+      "entriesLabel": "{{count}} entries",
+      "empty": "No license information available"
+    },
     "diagnostics": "Copy diagnostic info",
     "diagnosticsSubtitle": "Version and platform details without secrets",
     "diagnosticsCopied": "Diagnostic info copied",

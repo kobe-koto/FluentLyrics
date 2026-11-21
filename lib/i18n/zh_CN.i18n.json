@@ -305,6 +305,13 @@
     "legal": "法律信息",
     "openSourceLicenses": "开源许可证",
     "openSourceLicensesSubtitle": "Flutter 与第三方依赖的许可证信息",
+    "licensesPage": {
+      "all": "全部",
+      "others": "其他",
+      "mixed": "混合",
+      "entriesLabel": "{{count}} 个条目",
+      "empty": "暂无许可证信息"
+    },
     "diagnostics": "复制诊断信息",
     "diagnosticsSubtitle": "复制版本和平台信息，不包含密钥",
     "diagnosticsCopied": "诊断信息已复制",

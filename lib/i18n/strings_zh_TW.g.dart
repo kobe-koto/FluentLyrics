@@ -123,6 +123,7 @@ class Translations$about$zh_TW extends Translations$about$en {
 	@override String get legal => '法律資訊';
 	@override String get openSourceLicenses => '開源授權';
 	@override String get openSourceLicensesSubtitle => 'Flutter 與第三方依賴的授權資訊';
+	@override late final Translations$about$licensesPage$zh_TW licensesPage = Translations$about$licensesPage$zh_TW.internal(_root);
 	@override String get diagnostics => '複製診斷資訊';
 	@override String get diagnosticsSubtitle => '複製版本和平台資訊，不包含金鑰';
 	@override String get diagnosticsCopied => '診斷資訊已複製';
@@ -516,6 +517,20 @@ class Translations$about$providers$zh_TW extends Translations$about$providers$en
 	@override late final Translations$about$providers$qqmusic$zh_TW qqmusic = Translations$about$providers$qqmusic$zh_TW.internal(_root);
 	@override late final Translations$about$providers$lrclib$zh_TW lrclib = Translations$about$providers$lrclib$zh_TW.internal(_root);
 	@override late final Translations$about$providers$llm$zh_TW llm = Translations$about$providers$llm$zh_TW.internal(_root);
+}
+
+// Path: about.licensesPage
+class Translations$about$licensesPage$zh_TW extends Translations$about$licensesPage$en {
+	Translations$about$licensesPage$zh_TW.internal(TranslationsZhTw root) : this._root = root, super.internal(root);
+
+	final TranslationsZhTw _root; // ignore: unused_field
+
+	// Translations
+	@override String get all => '全部';
+	@override String get others => '其他';
+	@override String get mixed => '混合';
+	@override String entriesLabel({required Object count}) => '${count} 個項目';
+	@override String get empty => '暫無授權資訊';
 }
 
 // Path: about.diagnosticsPage

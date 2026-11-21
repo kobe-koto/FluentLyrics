@@ -7,6 +7,7 @@ import '../i18n/strings.g.dart';
 import '../widgets/settings_scaffold.dart';
 import 'about/contributors_screen.dart';
 import 'about/diagnostics_screen.dart';
+import 'about/licenses_screen.dart';
 import 'about/providers_screen.dart';
 import '../theme/settings_colors.dart';
 
@@ -70,25 +71,6 @@ class _AboutContentState extends State<AboutContent> {
         content: Text(message),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-  }
-
-  void _showLicenses() {
-    final packageInfo = _packageInfo;
-    showLicensePage(
-      context: context,
-      applicationName: 'Fluent Lyrics',
-      applicationVersion: packageInfo == null
-          ? null
-          : '${packageInfo.version}+${packageInfo.buildNumber}',
-      applicationIcon: Padding(
-        padding: const EdgeInsets.only(right: 12),
-        child: Image.asset(
-          'assets/icons/logo-rounded.png',
-          width: 48,
-          height: 48,
-        ),
       ),
     );
   }
@@ -162,7 +144,7 @@ class _AboutContentState extends State<AboutContent> {
                     icon: Icons.description_outlined,
                     title: about.openSourceLicenses,
                     subtitle: about.openSourceLicensesSubtitle,
-                    onTap: _showLicenses,
+                    onTap: () => _openScreen(const AboutLicensesScreen()),
                   ),
                   _AboutActionRow(
                     icon: Icons.content_copy_outlined,
