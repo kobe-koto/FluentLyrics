@@ -420,7 +420,7 @@ class Translations$settings$experimental$zh_TW extends Translations$settings$exp
 	@override String get annotationFix => '注音漢字字型大小錯位修正';
 	@override String get annotationFixSubtitle => '對有注音（ruby）標註的普通歌詞行中的漢字啟用字型大小調整（除以 0.9）。當注音基字比周圍假名更小時使用。';
 	@override String get lineWideRichWipe => '整行逐字擦除';
-	@override String get lineWideRichWipeSubtitle => '高亮在整行範圍內掃過,而非逐詞獨立擦除。每個字仍會抬升,掃過速度跟隨該字時長。';
+	@override String get lineWideRichWipeSubtitle => '高亮以一道柔和的光帶掃過整行,而非逐詞獨立擦除。掃過速度跟隨每個字的時長,字元在光帶經過時逐個上浮,長音會輕微放大並發光。';
 	@override String get stripTimestamps => '渲染前清除全部時間戳';
 	@override String get stripTimestampsSubtitle => '渲染前清掉行和逐字時間戳，讓已同步歌詞走非同步路徑。不會改動快取或已下載的歌詞。';
 }

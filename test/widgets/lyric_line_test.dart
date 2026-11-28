@@ -1,5 +1,7 @@
 import 'package:fluent_lyrics/models/lyric_model.dart';
 import 'package:fluent_lyrics/utils/furigana_helper.dart';
+import 'package:fluent_lyrics/utils/line_wide_sweep.dart';
+import 'package:fluent_lyrics/widgets/line_wide_lyric.dart';
 import 'package:fluent_lyrics/widgets/lyric_line.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -444,51 +446,83 @@ void main() {
   });
 
   testWidgets('line-wide wipe sweeps one word at a time', (tester) async {
-    // Mid-way through the first word: only it has started filling, so exactly
-    // one word carries the progress wipe (ShaderMask).
+    // Mid-way through the first word: it is under the band, the next waits.
     await tester.pumpWidget(
       _buildLineWideHarness(
         adjustedPosition: const Duration(milliseconds: 150),
       ),
     );
     await tester.pump();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.band,
+      'world': SweepPhase.waiting,
+    });
 
-    // Past both words: the whole line is lit, so both words carry a wipe.
+    // Past both words: the whole line is lit.
     await tester.pumpWidget(
       _buildLineWideHarness(
         adjustedPosition: const Duration(milliseconds: 700),
       ),
     );
     await tester.pump();
-    expect(find.byType(ShaderMask), findsNWidgets(2));
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.lit,
+      'world': SweepPhase.lit,
+    });
   });
 
   testWidgets('line-wide wipe does not light words before their start', (
     tester,
   ) async {
-    // Before the line begins: no word is filled yet.
     await tester.pumpWidget(
       _buildLineWideHarness(
         adjustedPosition: const Duration(milliseconds: -50),
       ),
     );
     await tester.pump();
-    expect(find.byType(ShaderMask), findsNothing);
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.waiting,
+      'world': SweepPhase.waiting,
+    });
   });
 
   testWidgets('line-wide wipe keeps a finished word lit across a long gap', (
     tester,
   ) async {
     // Inside the gap: word 1 (ends 300ms) is done, word 2 (starts 2000ms) has
-    // not begun. The finished word keeps its lit overlay while the next stays
-    // dark, so exactly one word carries a wipe.
+    // not begun.
     await tester.pumpWidget(
       _buildGappedLineWideHarness(
         adjustedPosition: const Duration(milliseconds: 1000),
       ),
     );
     await tester.pump();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.lit,
+      'world': SweepPhase.waiting,
+    });
+  });
+
+  testWidgets('line-wide wipe uses no shader masks', (tester) async {
+    await tester.pumpWidget(
+      _buildLineWideHarness(
+        adjustedPosition: const Duration(milliseconds: 150),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(ShaderMask), findsNothing);
+    // The row's own fade sits above the line; nothing inside it fades.
+    expect(
+      find.descendant(
+        of: find.byType(LineWideLyric),
+        matching: find.byType(AnimatedOpacity),
+      ),
+      findsNothing,
+    );
   });
 }
+
+Map<String, SweepPhase> _lineWidePhases(WidgetTester tester) => {
+  for (final word in tester.allRenderObjects.whereType<RenderLineWideWord>())
+    word.debugText: word.debugPhase,
+};

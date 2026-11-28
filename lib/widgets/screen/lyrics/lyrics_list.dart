@@ -1038,7 +1038,11 @@ class _RichLineResyncBridgeState extends State<_RichLineResyncBridge> {
     }
 
     if (widget.subscribeToResync) {
-      _resyncedPosition = widget.positionListenable.value;
+      // positionListenable holds the position of the last resync, which can
+      // be seconds old when this row is remounted mid-line (rotation, or
+      // scrolling back to a disposed row). The live position is current, and
+      // equals the resync position when the row has just become highlighted.
+      _resyncedPosition = widget.fallbackPosition;
       _generation = widget.generationListenable.value;
       widget.generationListenable.addListener(_handleResync);
     } else {
@@ -1060,7 +1064,7 @@ class _RichLineResyncBridgeState extends State<_RichLineResyncBridge> {
     return widget.builder(
       context,
       widget.subscribeToResync
-          ? (_resyncedPosition ?? widget.positionListenable.value)
+          ? (_resyncedPosition ?? widget.fallbackPosition)
           : widget.fallbackPosition,
       _generation,
     );

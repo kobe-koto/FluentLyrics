@@ -424,6 +424,42 @@ class _InterludeListProvider extends _TestLyricsProvider {
   }
 }
 
+class _RichSeedProvider extends _TestLyricsProvider {
+  static final List<Lyric> _lines = [
+    Lyric(
+      startTime: Duration.zero,
+      text: 'Hello world',
+      inlineParts: [
+        LyricInlinePart(
+          startTime: Duration.zero,
+          endTime: const Duration(seconds: 6),
+          text: 'Hello ',
+        ),
+        LyricInlinePart(
+          startTime: const Duration(seconds: 6),
+          endTime: const Duration(seconds: 12),
+          text: 'world',
+        ),
+      ],
+    ),
+  ];
+
+  static final LyricsResult _result = LyricsResult(
+    lyrics: _lines,
+    source: '',
+    isSynced: true,
+  );
+
+  @override
+  List<Lyric> get lyrics => _lines;
+
+  @override
+  LyricsResult get lyricsResult => _result;
+
+  @override
+  Duration get currentPosition => const Duration(seconds: 10);
+}
+
 final Finder _blankLine = find.byWidgetPredicate(
   (widget) => widget is LyricLine && widget.lyric.text.isEmpty,
 );
@@ -848,6 +884,32 @@ void main() {
       provider.dispose();
     },
   );
+
+  testWidgets('rich row seeds its resync snapshot from the live position', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _RichSeedProvider();
+    // The last resync happened at 1s (line start). The row is mounted at 10s,
+    // e.g. after a rotation remounts the list mid-line.
+    provider.positionResyncNotifier.value = const Duration(seconds: 1);
+
+    await tester.pumpWidget(
+      _buildHarness(
+        provider: provider,
+        width: 320,
+        height: 480,
+        onViewportResized: () {},
+      ),
+    );
+    await tester.pump();
+
+    final line = tester.widget<LyricLine>(find.byType(LyricLine));
+    expect(line.adjustedPosition, const Duration(seconds: 10));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
 
   testWidgets('interludes too short to animate stay a blank line', (
     tester,
