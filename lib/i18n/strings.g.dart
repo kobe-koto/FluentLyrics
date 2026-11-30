@@ -4,7 +4,7 @@
 /// To regenerate, run: `dart run slang`
 ///
 /// Locales: 3
-/// Strings: 942 (314 per locale)
+/// Strings: 951 (317 per locale)
 
 // coverage:ignore-file
 // ignore_for_file: type=lint, unused_import

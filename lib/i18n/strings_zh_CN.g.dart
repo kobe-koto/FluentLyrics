@@ -345,6 +345,9 @@ class Translations$settings$lyricConfig$zh_CN extends Translations$settings$lyri
 	@override String get richSyncThreshold => 'Rich Sync 片段阈值';
 	@override String get richSyncThresholdSubtitle => '短于该时长的词片段会整体高亮，而不播放进度擦除动画。设为 0 则每个片段都播放动画。';
 	@override String get richSyncThresholdReset => '重置为 800ms';
+	@override String get lineLeadIn => '下一行预聚焦';
+	@override String get lineLeadInSubtitle => '在下一行开始前提前这么久让它变清晰、变亮,第一个字唱出时已经就绪。换行时间不变,上一行会平缓淡出。0 为关闭。';
+	@override String get lineLeadInReset => '重置为 600ms';
 	@override String get annotation => '汉字假名注音';
 	@override String get annotationSubtitle => '在汉字上方以假名显示读音（当歌词源提供读音轨时；罗马音轨会转成假名）。';
 	@override String get kanjiReadingSplit => '逐字拆分读音';

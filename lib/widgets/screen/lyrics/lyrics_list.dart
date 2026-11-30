@@ -274,6 +274,7 @@ class _LyricsListState extends State<LyricsList> {
                 final lyric = lyrics[index];
                 final isHighlighted = index == currentIndex;
                 final isPrerendered = (index - currentIndex).abs() == 1;
+                final isApproaching = index == provider.approachingIndex;
                 final distance = (index - currentIndex).toDouble();
                 final hasRichInlineParts =
                     lyric.inlineParts != null && lyric.inlineParts!.isNotEmpty;
@@ -304,13 +305,16 @@ class _LyricsListState extends State<LyricsList> {
                             positionListenable: provider.positionResyncNotifier,
                             generationListenable:
                                 provider.resyncGenerationNotifier,
-                            subscribeToResync: isHighlighted,
+                            // The approaching row already plays its words, so
+                            // it holds a resync snapshot like the current one.
+                            subscribeToResync: isHighlighted || isApproaching,
                             fallbackPosition: provider.currentPosition,
                             builder: (context, currentPosition, generation) {
                               return _buildLyricLine(
                                 lyric: lyric,
                                 isHighlighted: isHighlighted,
                                 isPrerendered: isPrerendered,
+                                isApproaching: isApproaching,
                                 distance: distance,
                                 inViewport: inViewport,
                                 currentPosition: currentPosition,
@@ -322,6 +326,7 @@ class _LyricsListState extends State<LyricsList> {
                             lyric: lyric,
                             isHighlighted: isHighlighted,
                             isPrerendered: isPrerendered,
+                            isApproaching: isApproaching,
                             distance: distance,
                             inViewport: inViewport,
                             currentPosition: provider.currentPosition,
@@ -377,6 +382,7 @@ class _LyricsListState extends State<LyricsList> {
     required Lyric lyric,
     required bool isHighlighted,
     required bool isPrerendered,
+    required bool isApproaching,
     required double distance,
     required bool inViewport,
     required Duration currentPosition,
@@ -387,6 +393,7 @@ class _LyricsListState extends State<LyricsList> {
       lyric: lyric,
       isHighlighted: isHighlighted,
       isPrerendered: isPrerendered,
+      isApproaching: isApproaching,
       distance: distance,
       isManualScrolling: widget.isManualScrolling,
       blurEnabled: provider.blurEnabled.current,

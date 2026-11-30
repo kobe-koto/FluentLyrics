@@ -52,6 +52,23 @@ class LyricConfigurationSection extends StatelessWidget {
                       : null,
                   resetTooltip: i18n.richSyncThresholdReset,
                 ),
+                SettingsSliderCard(
+                  title: i18n.lineLeadIn,
+                  subtitle: i18n.lineLeadInSubtitle,
+                  value: provider.lineLeadInMs.current.toDouble(),
+                  min: 0,
+                  max: 1500,
+                  divisions: 15,
+                  label: '${provider.lineLeadInMs.current}ms',
+                  valueText: '${provider.lineLeadInMs.current}ms',
+                  onChanged: (value) => provider.setLineLeadInMs(value.toInt()),
+                  onReset: provider.lineLeadInMs.changed
+                      ? () => provider.setLineLeadInMs(
+                          provider.lineLeadInMs.defaultValue,
+                        )
+                      : null,
+                  resetTooltip: i18n.lineLeadInReset,
+                ),
                 SettingsToggleCard(
                   title: i18n.annotation,
                   subtitle: i18n.annotationSubtitle,

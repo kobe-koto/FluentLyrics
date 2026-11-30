@@ -682,6 +682,15 @@ class Translations$settings$lyricConfig$en {
 	/// en: 'Reset to 800ms'
 	String get richSyncThresholdReset => 'Reset to 800ms';
 
+	/// en: 'Next Line Lead-In'
+	String get lineLeadIn => 'Next Line Lead-In';
+
+	/// en: 'Bring the next line into focus this long before it starts, so it is already sharp and bright when its first word plays. The line still switches on time, and the previous line fades out gently. 0 turns this off.'
+	String get lineLeadInSubtitle => 'Bring the next line into focus this long before it starts, so it is already sharp and bright when its first word plays. The line still switches on time, and the previous line fades out gently. 0 turns this off.';
+
+	/// en: 'Reset to 600ms'
+	String get lineLeadInReset => 'Reset to 600ms';
+
 	/// en: 'Kanji/Kana Annotation'
 	String get annotation => 'Kanji/Kana Annotation';
 

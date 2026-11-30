@@ -44,13 +44,14 @@ class _FakeMediaService extends MediaService {
   final MediaMetadata? _metadata;
   final _controller = _FakeMediaController();
   Duration position = Duration.zero;
+  bool isPlaying = false;
 
   @override
   MediaMetadata? get metadata => _metadata;
 
   @override
   MediaPlaybackStatus get status =>
-      MediaPlaybackStatus(isPlaying: false, position: position);
+      MediaPlaybackStatus(isPlaying: isPlaying, position: position);
 
   @override
   MediaControlAbility get controlAbility => MediaControlAbility.none();
@@ -1082,9 +1083,92 @@ void main() {
       mediaService.emitChange();
       expect(provider.currentIndex, 1);
 
+      // Line lead-in (600ms default): the next row comes into focus early,
+      // but the switch itself stays on time.
+      mediaService.position = Duration.zero;
+      mediaService.emitChange();
+      expect(provider.approachingIndex, -1);
+      mediaService.position = const Duration(milliseconds: 9300);
+      mediaService.emitChange();
+      expect(provider.currentIndex, 0);
+      expect(provider.approachingIndex, -1);
+      mediaService.position = const Duration(milliseconds: 9500);
+      mediaService.emitChange();
+      expect(provider.currentIndex, 0);
+      expect(provider.approachingIndex, 1);
+      mediaService.position = const Duration(seconds: 10);
+      mediaService.emitChange();
+      expect(provider.currentIndex, 1);
+      expect(provider.approachingIndex, -1);
+      provider.setLineLeadInMs(0);
+      mediaService.position = const Duration(milliseconds: 9500);
+      mediaService.emitChange();
+      expect(provider.currentIndex, 0);
+      expect(provider.approachingIndex, -1);
+
       provider.dispose();
     },
   );
+
+  test('switches rows on time between position polls', () async {
+    final mediaService = _FakeMediaService(
+      MediaMetadata(
+        title: 'Song',
+        artist: const ['Artist'],
+        album: 'Album',
+        duration: const Duration(seconds: 120),
+        artUrl: 'fallback',
+      ),
+    );
+    final provider = LyricsProvider(
+      mediaService: mediaService,
+      lyricsService: _FakeLyricsService(),
+      settingsService: _FakeSettingsService(translationEnabled: false),
+      cacheService: _FakeLyricsCacheService(),
+    );
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    mediaService.emitChange();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    await provider.selectCandidate(
+      LyricsResult(
+        lyrics: [
+          Lyric(startTime: Duration.zero, text: 'a'),
+          Lyric(startTime: const Duration(seconds: 1), text: 'b'),
+        ],
+        source: 'Manual synced',
+      ),
+    );
+    mediaService
+      ..isPlaying = true
+      ..position = const Duration(milliseconds: 900);
+    mediaService.emitChange();
+    expect(provider.currentIndex, 0);
+    expect(provider.approachingIndex, 1);
+
+    // No further polls: the boundary timer alone switches the row.
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(provider.currentIndex, 1);
+    expect(
+      provider.currentPosition,
+      greaterThanOrEqualTo(const Duration(seconds: 1)),
+    );
+
+    // A late event still carrying the old poll does not pull it back.
+    final generation = provider.resyncGenerationNotifier.value;
+    mediaService.position = const Duration(milliseconds: 900);
+    mediaService.emitChange();
+    expect(provider.currentIndex, 1);
+    expect(provider.resyncGenerationNotifier.value, generation);
+
+    // A real jump back is still followed.
+    mediaService.position = Duration.zero;
+    mediaService.emitChange();
+    expect(provider.currentIndex, 0);
+
+    provider.dispose();
+  });
 
   test(
     'experimental strip timestamps forces the unsynced render path',

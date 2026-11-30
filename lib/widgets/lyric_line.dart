@@ -35,6 +35,10 @@ class LyricLine extends StatelessWidget {
   final Lyric lyric;
   final bool isHighlighted;
   final bool isPrerendered;
+
+  /// The next row, within the line lead-in of starting: it comes into focus
+  /// early so it is already clear when its first word plays.
+  final bool isApproaching;
   final double distance; // 0 is current, 1 is adjacent, etc.
   final bool isManualScrolling;
   final bool blurEnabled;
@@ -63,6 +67,7 @@ class LyricLine extends StatelessWidget {
     required this.lyric,
     required this.isHighlighted,
     required this.isPrerendered,
+    this.isApproaching = false,
     required this.fontSize,
     required this.inactiveScale,
     required this.translationHighlightOnly,
@@ -94,6 +99,7 @@ class LyricLine extends StatelessWidget {
     final translationHighlightOnly = this.translationHighlightOnly;
 
     const double minOpacity = 0.4;
+    const double approachingOpacity = 0.7;
 
     // Calculate opacity and blur based on distance
     // Current line (distance 0) has full opacity and no blur.
@@ -105,13 +111,15 @@ class LyricLine extends StatelessWidget {
         ? 1.0
         : (isManualScrolling
               ? 0.55 // non-highlighted line during manual scrolling
+              : isApproaching
+              ? approachingOpacity // next line, about to start
               : (minOpacity / (distance.abs() * 0.5 + 1)).clamp(
                   0.05,
                   minOpacity,
                 )); // non-highlighted line
     final double blur = !inViewport
         ? 0.0
-        : (isHighlighted || isManualScrolling || !blurEnabled)
+        : (isHighlighted || isApproaching || isManualScrolling || !blurEnabled)
         ? 0.0
         : (distance.abs() * 1.5).clamp(0.0, 4.0);
 
@@ -139,7 +147,15 @@ class LyricLine extends StatelessWidget {
         style: lineStyle,
         child: Builder(
           builder: (context) {
-            final mainText = _buildText(context);
+            // A row that just lost the highlight stays rich while it fades
+            // out. Dropping straight to plain text (a jump to a line further
+            // away leaves it neither current nor adjacent) would turn its
+            // unsung, dimmed words fully white for a moment.
+            final mainText = _HoldTrue(
+              value: isHighlighted || isPrerendered,
+              hold: lyricRowFocusOutDuration,
+              builder: (context, rich) => _buildText(context, rich: rich),
+            );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -153,9 +169,12 @@ class LyricLine extends StatelessWidget {
       ),
     );
 
-    final filteredText = ImageFiltered(
-      enabled: blur != 0.0,
-      imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+    final focused = _RowFocus(
+      opacity: opacity,
+      sigma: blur,
+      focusing: isHighlighted || isApproaching,
+      manualScrolling: isManualScrolling,
+      inViewport: inViewport,
       child: scaledText,
     );
 
@@ -166,14 +185,15 @@ class LyricLine extends StatelessWidget {
         vertical: isHighlighted ? 20 : 12,
         horizontal: 24,
       ),
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 500),
-        curve: Curves.easeOutQuart,
-        opacity: opacity,
-        child: filteredText,
-      ),
+      child: focused,
     );
   }
+
+  /// Whether the words play: on the current row, and already on the next
+  /// one while it approaches, so it is dimmed and waiting like the current
+  /// row and its first word starts on time. Row styling (scale, padding,
+  /// translation) still follows [isHighlighted] alone.
+  bool get _wordsActive => isHighlighted || isApproaching;
 
   Widget _buildTranslationSwitcher(bool shouldDisplayTranslation) {
     final translation = lyric.translation;
@@ -299,7 +319,7 @@ class LyricLine extends StatelessWidget {
               style: richTextStyle,
               adjustedPosition: adjustedPosition,
               isPlaying: isPlaying,
-              isHighlighted: isHighlighted,
+              isHighlighted: _wordsActive,
               richSyncThreshold: richSyncThreshold,
               resyncGeneration: resyncGeneration,
             ),
@@ -331,7 +351,7 @@ class LyricLine extends StatelessWidget {
         style: richTextStyle,
         adjustedPosition: adjustedPosition,
         isPlaying: isPlaying,
-        isHighlighted: isHighlighted,
+        isHighlighted: _wordsActive,
         richSyncThreshold: richSyncThreshold,
         resyncGeneration: resyncGeneration,
       );
@@ -425,9 +445,9 @@ class LyricLine extends StatelessWidget {
     );
   }
 
-  Widget _buildText(BuildContext context) {
+  Widget _buildText(BuildContext context, {required bool rich}) {
     final lyric = this.lyric;
-    final shouldBeRichLine = isHighlighted || isPrerendered;
+    final shouldBeRichLine = rich;
     final text = lyric.text;
 
     final annotations = lyric.annotations;
@@ -489,7 +509,7 @@ class LyricLine extends StatelessWidget {
               style: richTextStyle,
               adjustedPosition: adjustedPosition,
               isPlaying: isPlaying,
-              isHighlighted: isHighlighted,
+              isHighlighted: _wordsActive,
               richSyncThreshold: richSyncThreshold,
               resyncGeneration: resyncGeneration,
             ),
@@ -531,7 +551,7 @@ class LyricLine extends StatelessWidget {
       adjustedPosition: adjustedPosition,
       isPlaying: isPlaying,
       resyncGeneration: resyncGeneration,
-      isHighlighted: isHighlighted,
+      isHighlighted: _wordsActive,
     );
   }
 
@@ -868,4 +888,154 @@ class _RichPartState extends State<_RichPart>
       child: baseText,
     );
   }
+}
+
+/// A row's focus styling: its opacity and its blur, tweened.
+///
+/// Losing focus during playback is slow, and the blur holds sharp for a
+/// moment first, so for a beat the outgoing and incoming rows are both
+/// readable. Gaining focus, and any change made by starting or ending a manual
+/// scroll, is quick. A row that has only just learned it is in the viewport
+/// (a seek mounts rows before layout says so) snaps its blur instead.
+class _RowFocus extends StatefulWidget {
+  const _RowFocus({
+    required this.opacity,
+    required this.sigma,
+    required this.focusing,
+    required this.manualScrolling,
+    required this.inViewport,
+    required this.child,
+  });
+
+  final double opacity;
+  final double sigma;
+
+  /// Becoming current or about to: always the quick transition.
+  final bool focusing;
+  final bool manualScrolling;
+  final bool inViewport;
+  final Widget child;
+
+  @override
+  State<_RowFocus> createState() => _RowFocusState();
+}
+
+class _RowFocusState extends State<_RowFocus>
+    with SingleTickerProviderStateMixin {
+  static const Curve _blurOutCurve = Interval(
+    0.35,
+    1,
+    curve: Curves.easeInOutCubic,
+  );
+
+  late final AnimationController _blur = AnimationController(
+    vsync: this,
+    value: 1,
+  );
+  late double _from = widget.sigma;
+  late double _to = widget.sigma;
+  Curve _blurCurve = lyricRowFocusInCurve;
+
+  /// How the latest opacity change animates. Decided only when the target
+  /// changes, so later rebuilds do not swap the curve mid-tween.
+  bool _quickFade = true;
+
+  double get _sigma =>
+      lerpDouble(_from, _to, _blurCurve.transform(_blur.value))!;
+
+  @override
+  void didUpdateWidget(_RowFocus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final manualToggled = widget.manualScrolling != oldWidget.manualScrolling;
+    if (widget.opacity != oldWidget.opacity) {
+      _quickFade = widget.focusing || manualToggled;
+    }
+    if (widget.sigma == _to) return;
+    if (!widget.inViewport || !oldWidget.inViewport) {
+      _blur.value = 1;
+      _from = _to = widget.sigma;
+      return;
+    }
+    _from = _sigma;
+    _to = widget.sigma;
+    final slow = _to > _from && !manualToggled;
+    _blurCurve = slow ? _blurOutCurve : lyricRowFocusInCurve;
+    _blur.duration = slow ? lyricRowFocusOutDuration : lyricRowFocusInDuration;
+    _blur.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _blur.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedOpacity(
+      duration: _quickFade ? lyricRowFocusInDuration : lyricRowFocusOutDuration,
+      curve: _quickFade ? lyricRowFocusInCurve : lyricRowFocusOutCurve,
+      opacity: widget.opacity,
+      child: AnimatedBuilder(
+        animation: _blur,
+        child: widget.child,
+        builder: (context, child) {
+          final sigma = _sigma;
+          // Changing the sigma only updates the layer; toggling it repaints
+          // the row, so it toggles only at the ends of a tween.
+          return ImageFiltered(
+            enabled: sigma > 0.01,
+            imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            child: child,
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Builds with [value], except that a change from true to false is held back
+/// for [hold].
+class _HoldTrue extends StatefulWidget {
+  const _HoldTrue({
+    required this.value,
+    required this.hold,
+    required this.builder,
+  });
+
+  final bool value;
+  final Duration hold;
+  final Widget Function(BuildContext context, bool value) builder;
+
+  @override
+  State<_HoldTrue> createState() => _HoldTrueState();
+}
+
+class _HoldTrueState extends State<_HoldTrue> {
+  late bool _value = widget.value;
+  Timer? _release;
+
+  @override
+  void didUpdateWidget(_HoldTrue oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value) {
+      _release?.cancel();
+      _release = null;
+      _value = true;
+    } else if (_value && _release == null) {
+      _release = Timer(widget.hold, () {
+        _release = null;
+        if (mounted && !widget.value) setState(() => _value = false);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _release?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _value);
 }
