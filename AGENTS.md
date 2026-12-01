@@ -97,7 +97,7 @@ Never commit `android/key.properties`, `*.jks`, keystore passwords, or LLM API k
 
 The LLM API key and Musixmatch token are stored with `flutter_secure_storage` (Android Keystore, macOS login keychain, Linux libsecret). Do not put either value in logs, diagnostics, or a new preference. A failed open must not fall back to the plaintext copy or delete it. Linux builds need `libsecret-1-dev`. macOS must keep `usesDataProtectionKeychain: false`; do not add a Keychain Sharing entitlement.
 
-Releases are defined as revision `rN`, expanding in `pubspec.yaml` `version:` as `0.0.N+N` (name+code) with release tags formatted as `v0.0.N+N`. CI rewrites `version:` from the tag. Do not bump the version unless the user is cutting a release. `.github/workflows/test.yml` runs `flutter test` on push and pull request, after syncing OpenCC assets and building host `libopencc`. Release builds call that workflow and do not start until it passes. Conversion tests therefore run in CI.
+Releases are defined as revision `rN`, expanding in `pubspec.yaml` `version:` as `0.0.N+N` (name+code) with release tags formatted as `v0.0.N+N`. CI rewrites `version:` from the tag. Do not bump the version unless the user is cutting a release. `.github/workflows/test.yml` runs `flutter test` on branch pushes and pull requests, after syncing OpenCC assets and building host `libopencc`. In the release pipeline (`release.yml`) the platform builds run in parallel with the inlined `test` job; the `release` job that publishes artifacts is what waits for tests to pass, so a test failure blocks publishing but not the builds. Conversion tests therefore run in CI.
 
 ## Checks before finishing
 

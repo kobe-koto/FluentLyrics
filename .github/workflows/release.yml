@@ -130,13 +130,13 @@ jobs:
         run: flutter test
 
   build-linux:
-    needs: [prepare-version, test]
+    needs: [prepare-version, prepare-kanji-readings]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'Release Unstable' || inputs.build_linux }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
+          - arch: x86_64
             runner: ubuntu-26.04
           - arch: arm64
             runner: ubuntu-26.04-arm
@@ -215,9 +215,24 @@ jobs:
           if-no-files-found: error
 
   build-android:
-    needs: [prepare-version, test]
+    needs: [prepare-version, prepare-kanji-readings]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'Release Unstable' || inputs.build_android }}
     runs-on: ubuntu-26.04
+    # One APK per ABI, each on its own runner. The native-assets hooks
+    # (libcnativeapi, libopencc) are the dominant cost and run once per ABI, so
+    # `--split-per-abi` on a single runner built them three times in series.
+    # `--split-per-abi` is kept so the Flutter Gradle plugin still applies the
+    # per-ABI versionCode offset (ABI_VERSION[abi] * 1000 + base).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            platform: android-arm64
+          - abi: armeabi-v7a
+            platform: android-arm
+          - abi: x86_64
+            platform: android-x64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -256,6 +271,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config
 
+      # Build libopencc with the same NDK the Flutter Gradle plugin uses for
+      # the rest of the app. Without this, hook/build.dart's _findAndroidNdk
+      # picks up the runner's preinstalled ANDROID_NDK_HOME (a different NDK
+      # than flutter.ndkVersion), so the app linked two NDKs and Gradle also
+      # re-downloaded its own. Pre-installing the pinned version here also
+      # removes that download.
+      - name: Align Android NDK with Flutter
+        run: |
+          ndk_version="$(sed -nE "s/^const ndkVersion = '([^']+)';.*/\1/p" \
+            "$FLUTTER_ROOT/packages/flutter_tools/lib/src/android/gradle_utils.dart")"
+          if [ -z "$ndk_version" ]; then
+            echo "Could not determine Flutter's ndkVersion" >&2
+            exit 1
+          fi
+          echo "Flutter ndkVersion: $ndk_version"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk_version" >/dev/null
+          {
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk_version"
+            echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$ndk_version"
+          } >> "$GITHUB_ENV"
+
       - name: Decode Keystore for Android build
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -279,9 +315,12 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/upload-keystore.jks
           DEBUG_SYMBOLS_DIR: ${{ github.workspace }}/debug-symbols/android
+          TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
           mkdir -p "$DEBUG_SYMBOLS_DIR"
-          flutter build apk --release --split-per-abi --split-debug-info="$DEBUG_SYMBOLS_DIR"
+          flutter build apk --release --split-per-abi \
+            --target-platform "$TARGET_PLATFORM" \
+            --split-debug-info="$DEBUG_SYMBOLS_DIR"
 
       - name: Normalize Android artifact names
         env:
@@ -292,20 +331,36 @@ jobs:
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: android-dist
+          name: android-dist-${{ matrix.abi }}
           path: dist/**/*
 
       - name: Upload Android debug symbols
         uses: actions/upload-artifact@v7
         with:
-          name: android-debug-symbols
+          name: android-debug-symbols-${{ matrix.abi }}
           path: debug-symbols
           if-no-files-found: error
 
   build-macos:
-    needs: [prepare-version, test]
+    needs: [prepare-version, prepare-kanji-readings]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'Release Unstable' || inputs.build_macos }}
+    # One single-arch app per architecture, both on Apple Silicon runners. The
+    # x86_64 slice is cross-compiled on the M1 runner (its fast cores beat the
+    # slow Intel runners even cross-compiling), so the two legs run in parallel
+    # instead of building a universal binary serially on one machine. We ship
+    # two per-arch zips rather than lipo-merging into a universal bundle, which
+    # avoids a fragile re-sign/merge step. FLUTTER_XCODE_ARCHS thins the
+    # app/Dart code to this arch; plugin/native-asset dylibs stay universal
+    # (Flutter does not forward the arch to native-assets hooks yet), so each
+    # zip still runs on its target Mac.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+          - arch: x86_64
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -349,7 +404,14 @@ jobs:
       - name: Build macOS
         env:
           RELEASE_VERSION: ${{ needs.prepare-version.outputs.build_version }}
-          DEBUG_SYMBOLS_DIR: ${{ github.workspace }}/debug-symbols/macos
+          # Per-arch so the two legs' symbol files do not collide when the
+          # release job merges every *-debug-symbols* artifact into one tree.
+          DEBUG_SYMBOLS_DIR: ${{ github.workspace }}/debug-symbols/macos-${{ matrix.arch }}
+          # Flutter forwards FLUTTER_XCODE_<SETTING> to xcodebuild. Pin ARCHS to
+          # this leg's arch and turn off the universal default so only one slice
+          # of the app/Dart code is compiled.
+          FLUTTER_XCODE_ARCHS: ${{ matrix.arch }}
+          FLUTTER_XCODE_ONLY_ACTIVE_ARCH: 'NO'
         run: |
           mkdir -p "$DEBUG_SYMBOLS_DIR"
           flutter build macos --release --split-debug-info="$DEBUG_SYMBOLS_DIR"
@@ -361,25 +423,28 @@ jobs:
             exit 1
           }
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent "$app_path" "dist/fluent_lyrics-${version_name}-macos.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app_path" "dist/fluent_lyrics-${version_name}-macos-${{ matrix.arch }}.zip"
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: macos-dist
+          name: macos-dist-${{ matrix.arch }}
           path: dist/**/*
 
       - name: Upload macOS debug symbols
         uses: actions/upload-artifact@v7
         with:
-          name: macos-debug-symbols
+          name: macos-debug-symbols-${{ matrix.arch }}
           path: debug-symbols
           if-no-files-found: error
 
   release:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'Release Unstable' }}
+    # The platform builds run in parallel with `test`; only this publish job
+    # waits for the tests to pass.
     needs:
       - prepare-version
+      - test
       - build-linux
       - build-android
       - build-macos
