@@ -218,21 +218,11 @@ jobs:
     needs: [prepare-version, prepare-kanji-readings]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'Release Unstable' || inputs.build_android }}
     runs-on: ubuntu-26.04
-    # One APK per ABI, each on its own runner. The native-assets hooks
-    # (libcnativeapi, libopencc) are the dominant cost and run once per ABI, so
-    # `--split-per-abi` on a single runner built them three times in series.
-    # `--split-per-abi` is kept so the Flutter Gradle plugin still applies the
-    # per-ABI versionCode offset (ABI_VERSION[abi] * 1000 + base).
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - abi: arm64-v8a
-            platform: android-arm64
-          - abi: armeabi-v7a
-            platform: android-arm
-          - abi: x86_64
-            platform: android-x64
+    # All ABIs in one `--split-per-abi` build on a single runner. Splitting this
+    # across a per-ABI matrix was tried, but with cnativeapi skipped on Android
+    # (see pubspec hooks.user_defines) the remaining per-ABI work is cheap
+    # (~7s/ABI measured), so a matrix only re-paid the fixed build + runner
+    # setup cost three times for no wall-time gain.
     steps:
       - uses: actions/checkout@v7
         with:
@@ -315,11 +305,9 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/upload-keystore.jks
           DEBUG_SYMBOLS_DIR: ${{ github.workspace }}/debug-symbols/android
-          TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
           mkdir -p "$DEBUG_SYMBOLS_DIR"
           flutter build apk --release --split-per-abi \
-            --target-platform "$TARGET_PLATFORM" \
             --split-debug-info="$DEBUG_SYMBOLS_DIR"
 
       - name: Normalize Android artifact names
@@ -331,13 +319,13 @@ jobs:
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: android-dist-${{ matrix.abi }}
+          name: android-dist
           path: dist/**/*
 
       - name: Upload Android debug symbols
         uses: actions/upload-artifact@v7
         with:
-          name: android-debug-symbols-${{ matrix.abi }}
+          name: android-debug-symbols
           path: debug-symbols
           if-no-files-found: error
 
