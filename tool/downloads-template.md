@@ -20,7 +20,7 @@
             <tr>
                 <td>Linux</td>
                 <td>
-                    <a href="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_VERSION}/fluent_lyrics-${VERSION_NAME}-linux-x64.zip"><img src="https://img.shields.io/badge/Portable-x64-67b7d1.svg?logo=linux"></a><br>
+                    <a href="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_VERSION}/fluent_lyrics-${VERSION_NAME}-linux-x86_64.zip"><img src="https://img.shields.io/badge/Portable-x86_64-67b7d1.svg?logo=linux"></a><br>
                     <a href="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_VERSION}/fluent_lyrics-${VERSION_NAME}-linux-arm64.zip"><img src="https://img.shields.io/badge/Portable-arm64-67b7d1.svg?logo=linux"></a><br>
                     <a href="https://aur.archlinux.org/packages/fluent-lyrics-bin"> <img src="https://img.shields.io/badge/AUR-fluent--lyrics--bin-67b7d1.svg?logo=archlinux"></a>
                 </td>
@@ -28,7 +28,8 @@
             <tr>
                 <td>macOS</td>
                 <td>
-                    <a href="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_VERSION}/fluent_lyrics-${VERSION_NAME}-macos.zip"><img src="https://img.shields.io/badge/macOS-Universal-000000.svg?logo=apple"></a>
+                    <a href="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_VERSION}/fluent_lyrics-${VERSION_NAME}-macos-arm64.zip"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000.svg?logo=apple"></a>
+                    <a href="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_VERSION}/fluent_lyrics-${VERSION_NAME}-macos-x86_64.zip"><img src="https://img.shields.io/badge/macOS-Intel-000000.svg?logo=apple"></a>
                 </td>
             </tr>
         </tbody>
