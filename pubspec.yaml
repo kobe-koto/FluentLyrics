@@ -54,6 +54,15 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
   slang_build_runner: ^4.19.0
 
+# Native-assets build-hook configuration (not a package dependency).
+hooks:
+  user_defines:
+    cnativeapi:
+      # tray_manager/nativeapi is desktop-only and the app never calls it on
+      # Android, so skip building and shipping libcnativeapi.so in the APK.
+      # Honored by cnativeapi >= 0.6.3.
+      skip_platforms: [android]
+
 flutter:
   uses-material-design: true
 
