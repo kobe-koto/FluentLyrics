@@ -11,6 +11,7 @@ import 'package:fluent_lyrics/widgets/interlude_indicator.dart';
 import 'package:fluent_lyrics/widgets/lyric_line.dart';
 import 'package:fluent_lyrics/widgets/screen/lyrics/lyrics_list.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
@@ -506,6 +507,49 @@ class _ApproachProvider extends _TestLyricsProvider {
 
   @override
   Duration get currentPosition => position;
+}
+
+class _RunProvider extends _TestLyricsProvider {
+  static Lyric _line(String text, int start) {
+    final words = text.split(' ');
+    return Lyric(
+      startTime: Duration(milliseconds: start),
+      text: text,
+      inlineParts: [
+        for (final (i, w) in words.indexed)
+          LyricInlinePart(
+            startTime: Duration(milliseconds: start + i * 300),
+            endTime: Duration(milliseconds: start + i * 300 + 300),
+            text: i == words.length - 1 ? w : '$w ',
+          ),
+      ],
+    );
+  }
+
+  static final List<Lyric> _lines = [
+    for (var i = 0; i < 10; i++) _line('Calling to me number $i', i * 2000),
+  ];
+  static final LyricsResult _result = LyricsResult(
+    lyrics: _lines,
+    source: '',
+    isSynced: true,
+  );
+
+  int index = 3;
+
+  @override
+  List<Lyric> get lyrics => _lines;
+  @override
+  LyricsResult get lyricsResult => _result;
+  @override
+  int get currentIndex => index;
+  @override
+  Duration get currentPosition => _lines[index].startTime;
+
+  void moveTo(int next) {
+    index = next;
+    notifyListeners();
+  }
 }
 
 final Finder _blankLine = find.byWidgetPredicate(
@@ -1015,6 +1059,63 @@ void main() {
     provider.notifyListeners();
     await tester.pump();
     expect(second().adjustedPosition, snapshot);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('rows settle with the line change and stay put after it', (
+    tester,
+  ) async {
+    // Outfit lays a line of placeholders (rich text) out about a pixel taller
+    // than plain text, which the default test font does not.
+    await tester.runAsync(() async {
+      final loader = FontLoader('Outfit')
+        ..addFont(rootBundle.load('assets/fonts/Outfit/VariableFont_wght.ttf'));
+      await loader.load();
+    });
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _RunProvider();
+    await tester.pumpWidget(
+      _buildHarness(
+        provider: provider,
+        width: 400,
+        height: 900,
+        onViewportResized: () {},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Map<String, double> heights() => {
+      for (final e in find.byType(LyricLine).evaluate())
+        (e.widget as LyricLine).lyric.text:
+            (e.renderObject! as RenderBox).size.height,
+    };
+
+    for (final next in [4, 5, 6]) {
+      provider.moveTo(next);
+      // The line change's own transitions (including a row turning plain,
+      // eased) take 500ms.
+      for (var f = 0; f < 40; f++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final settled = heights();
+      // Nothing may move once they are done: a row turning plain then would
+      // shift every row below it after the scroll has stopped.
+      for (var f = 0; f < 60; f++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final now = heights();
+        for (final entry in now.entries) {
+          final before = settled[entry.key];
+          if (before == null) continue;
+          expect(
+            entry.value,
+            closeTo(before, 0.05),
+            reason: '${entry.key} after moving to $next, frame $f',
+          );
+        }
+      }
+    }
 
     await tester.pumpWidget(const SizedBox.shrink());
     provider.dispose();

@@ -645,7 +645,10 @@ void _focusTests() {
   });
 }
 
-Widget _buildLeavingHarness({required bool isHighlighted}) {
+Widget _buildLeavingHarness({
+  required bool isHighlighted,
+  bool inViewport = true,
+}) {
   return MaterialApp(
     home: Scaffold(
       body: LyricLine(
@@ -666,6 +669,7 @@ Widget _buildLeavingHarness({required bool isHighlighted}) {
           ],
         ),
         isHighlighted: isHighlighted,
+        inViewport: inViewport,
         // A jump to a line further away: neither current nor adjacent.
         isPrerendered: false,
         distance: isHighlighted ? 0 : 4,
@@ -683,20 +687,23 @@ Widget _buildLeavingHarness({required bool isHighlighted}) {
 }
 
 void _leavingTests() {
-  testWidgets('a row jumped away from stays rich until it has faded', (
+  testWidgets('a row jumped away from stays rich until out of view', (
     tester,
   ) async {
     await tester.pumpWidget(_buildLeavingHarness(isHighlighted: true));
     expect(find.byType(LineWideLyric), findsOneWidget);
 
     // Dropping straight to plain text would draw its dimmed, unsung words
-    // fully white for a moment.
+    // fully white; doing it later, once the scroll has settled, shifts the
+    // rows around it. So it stays rich for as long as it can be seen.
     await tester.pumpWidget(_buildLeavingHarness(isHighlighted: false));
-    expect(find.byType(LineWideLyric), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 2));
     expect(find.byType(LineWideLyric), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpWidget(
+      _buildLeavingHarness(isHighlighted: false, inViewport: false),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(LineWideLyric), findsNothing);
     expect(find.text('Hello world'), findsOneWidget);
   });

@@ -147,20 +147,26 @@ class LyricLine extends StatelessWidget {
         style: lineStyle,
         child: Builder(
           builder: (context) {
-            // A row that just lost the highlight stays rich while it fades
-            // out. Dropping straight to plain text (a jump to a line further
-            // away leaves it neither current nor adjacent) would turn its
-            // unsung, dimmed words fully white for a moment.
-            final mainText = _HoldTrue(
-              value: isHighlighted || isPrerendered,
-              hold: lyricRowFocusOutDuration,
+            final mainText = _KeepRich(
+              rich: isHighlighted || isPrerendered,
+              active: _wordsActive,
+              inViewport: inViewport,
               builder: (context, rich) => _buildText(context, rich: rich),
             );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                mainText,
+                // Rich and plain text differ in height by a pixel or two
+                // (Outfit lays a line of placeholders out slightly taller).
+                // Ease the switch instead of shifting the rows around it.
+                AnimatedSize(
+                  duration: lyricRowFocusInDuration,
+                  curve: lyricRowFocusInCurve,
+                  alignment: Alignment.topLeft,
+                  clipBehavior: Clip.none,
+                  child: mainText,
+                ),
                 _buildTranslationSwitcher(shouldDisplayTranslation),
               ],
             );
@@ -832,13 +838,21 @@ class _RichPartState extends State<_RichPart>
                   RegExp(r'[\p{P}\p{S}]', unicode: true),
                 )); // check for punctuation
 
+        // A row that loses the highlight lets its sung words settle with the
+        // row's fade-out, so they are back on the baseline when it switches
+        // to plain text, instead of dropping 2px then.
+        final bool lifted = isLifting && widget.isHighlighted;
         return RepaintBoundary(
           child: AnimatedContainer(
-            duration: isShort
+            duration: !widget.isHighlighted
+                ? lyricRowFocusOutDuration
+                : isShort
                 ? _defaultProgressAnimationDuration
                 : duration + const Duration(milliseconds: 150),
-            curve: Curves.easeOutQuint,
-            transform: Matrix4.translationValues(0, isLifting ? -2 : 0, 0),
+            curve: widget.isHighlighted
+                ? Curves.easeOutQuint
+                : lyricRowFocusOutCurve,
+            transform: Matrix4.translationValues(0, lifted ? -2 : 0, 0),
             child: Stack(
               children: [
                 AnimatedOpacity(
@@ -994,40 +1008,75 @@ class _RowFocusState extends State<_RowFocus>
   }
 }
 
-/// Builds with [value], except that a change from true to false is held back
-/// for [hold].
-class _HoldTrue extends StatefulWidget {
-  const _HoldTrue({
-    required this.value,
-    required this.hold,
+/// Whether a row renders rich (per-word) text.
+///
+/// It follows [rich], except that a row dropping out of it while its words
+/// were [active] (a jump from the current or approaching line straight to a
+/// line further away) stays rich until it has left the viewport. Switching at
+/// once would turn its dimmed, unsung words white while it is still bright;
+/// switching after a delay would land after the scroll has settled. Out of
+/// view, the switch is never seen.
+class _KeepRich extends StatefulWidget {
+  const _KeepRich({
+    required this.rich,
+    required this.active,
+    required this.inViewport,
     required this.builder,
   });
 
-  final bool value;
-  final Duration hold;
-  final Widget Function(BuildContext context, bool value) builder;
+  final bool rich;
+  final bool active;
+  final bool inViewport;
+  final Widget Function(BuildContext context, bool rich) builder;
 
   @override
-  State<_HoldTrue> createState() => _HoldTrueState();
+  State<_KeepRich> createState() => _KeepRichState();
 }
 
-class _HoldTrueState extends State<_HoldTrue> {
-  late bool _value = widget.value;
+class _KeepRichState extends State<_KeepRich> {
+  /// The viewport flag can read false for a frame while a list rebuild
+  /// settles, so a held row lets go only once it has stayed out this long.
+  static const Duration _outOfViewGrace = Duration(milliseconds: 250);
+
+  late bool _rich = widget.rich;
+  bool _holding = false;
   Timer? _release;
 
   @override
-  void didUpdateWidget(_HoldTrue oldWidget) {
+  void didUpdateWidget(_KeepRich oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.value) {
+    if (widget.rich) {
+      _stopHolding();
+      _rich = true;
+      return;
+    }
+    if (!_rich) return;
+    if (!_holding) {
+      if (!oldWidget.active) {
+        _rich = false;
+        return;
+      }
+      _holding = true;
+    }
+    if (widget.inViewport) {
       _release?.cancel();
       _release = null;
-      _value = true;
-    } else if (_value && _release == null) {
-      _release = Timer(widget.hold, () {
-        _release = null;
-        if (mounted && !widget.value) setState(() => _value = false);
-      });
+      return;
     }
+    _release ??= Timer(_outOfViewGrace, () {
+      _release = null;
+      if (!mounted || widget.rich || widget.inViewport) return;
+      setState(() {
+        _holding = false;
+        _rich = false;
+      });
+    });
+  }
+
+  void _stopHolding() {
+    _release?.cancel();
+    _release = null;
+    _holding = false;
   }
 
   @override
@@ -1037,5 +1086,5 @@ class _HoldTrueState extends State<_HoldTrue> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _value);
+  Widget build(BuildContext context) => widget.builder(context, _rich);
 }
