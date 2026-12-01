@@ -11,6 +11,7 @@ import '../services/media_service.dart';
 import '../services/lyrics_request_scope.dart';
 import '../services/lyrics_service.dart';
 import '../services/settings_service.dart';
+import '../services/pref_setting.dart';
 import '../services/secret_store.dart';
 import '../services/providers/lyrics_cache_service.dart';
 import '../services/kanji_reading_dictionary.dart';
@@ -66,6 +67,13 @@ class LyricsProvider with ChangeNotifier {
 
   Duration _trackOffset = Duration.zero;
   int _currentIndex = -1;
+  int _approachingIndex = -1;
+  Timer? _lineBoundaryTimer;
+  final Stopwatch _positionClock = Stopwatch()..start();
+
+  /// Set when the boundary timer moved the position past the last poll.
+  Duration? _extrapolatedTo;
+  static const Duration _extrapolationSlack = Duration(milliseconds: 300);
   bool _isPlaying = false;
   bool _isLoading = false;
   bool _isFetching = false;
@@ -200,11 +208,16 @@ class LyricsProvider with ChangeNotifier {
   Duration get trackOffset => _trackOffset;
   int get currentIndex => _currentIndex;
 
+  /// The row after the current one while it is within the line lead-in of
+  /// starting, else -1. It comes into focus early so it is clear on time.
+  int get approachingIndex => _approachingIndex;
+
   // Setting getters
   Setting<bool> get cacheEnabled => _settings.cacheEnabled;
   Setting<int> get linesBefore => _settings.linesBefore;
   Setting<int> get landscapeLeadingSpace => _settings.landscapeLeadingSpace;
   Setting<int> get richSyncThresholdMs => _settings.richSyncThresholdMs;
+  Setting<int> get lineLeadInMs => _settings.lineLeadInMs;
   Setting<bool> get annotationEnabled => _settings.annotationEnabled;
   Setting<int> get annotationBias => _settings.annotationBias;
   Setting<bool> get kanjiReadingSplitEnabled =>
@@ -649,6 +662,16 @@ class LyricsProvider with ChangeNotifier {
       value: ms,
       assign: (value) => _settings.richSyncThresholdMs = value,
       persist: _settingsService.setRichSyncThresholdMs,
+    );
+  }
+
+  void setLineLeadInMs(int ms) {
+    _setSettingValue(
+      currentSetting: _settings.lineLeadInMs,
+      value: ms,
+      assign: (value) => _settings.lineLeadInMs = value,
+      persist: (value) =>
+          _settingsService.writeSetting(PrefSettings.lineLeadInMs, value),
     );
   }
 
@@ -1605,50 +1628,112 @@ class LyricsProvider with ChangeNotifier {
     );
   }
 
+  /// Re-evaluates the current and approaching rows, then arms a timer for the
+  /// next boundary so a row switches on time instead of at the next ~250ms
+  /// position poll.
   bool _updateCurrentIndex() {
+    final changed = _updateIndices();
+    _armLineBoundaryTimer();
+    return changed;
+  }
+
+  bool _updateIndices() {
     final previousIndex = _currentIndex;
+    final previousApproaching = _approachingIndex;
     // Unsynced lines share one timestamp, so a search would pin the index on
     // the last row and notify on the first position tick. Progressive scroll
     // follows currentPositionNotifier and must not rebuild the list. The
     // experimental strip flag uses that path without mutating stored lyrics.
-    if (_lyricsResult.lyrics.isEmpty ||
-        !_lyricsResult.isSynced ||
-        _settings.experimentalStripTimestampsBeforeRender.current) {
+    if (!_hasTimedLines) {
       _currentIndex = -1;
-      return previousIndex != _currentIndex;
+      _approachingIndex = -1;
+      return previousIndex != _currentIndex ||
+          previousApproaching != _approachingIndex;
     }
 
-    final adjustedPosition = _currentPosition + globalOffset + _trackOffset;
-
-    if (adjustedPosition < _lyricsResult.lyrics[0].startTime) {
-      _currentIndex = -1;
-      return previousIndex != _currentIndex;
-    }
-
-    int low = 0;
-    int high = _lyricsResult.lyrics.length - 1;
-    int matchedIndex = -1;
-
-    while (low <= high) {
-      final mid = low + ((high - low) >> 1);
-      if (_lyricsResult.lyrics[mid].startTime <= adjustedPosition) {
-        matchedIndex = mid;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
+    final adjustedPosition = _adjustedPosition;
+    var matchedIndex = -1;
+    if (adjustedPosition >= _lyricsResult.lyrics[0].startTime) {
+      int low = 0;
+      int high = _lyricsResult.lyrics.length - 1;
+      while (low <= high) {
+        final mid = low + ((high - low) >> 1);
+        if (_lyricsResult.lyrics[mid].startTime <= adjustedPosition) {
+          matchedIndex = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
       }
     }
 
     _currentIndex = matchedIndex;
+    final until = _untilNextLine(adjustedPosition);
+    _approachingIndex = until != null && until <= _lineLeadIn
+        ? _currentIndex + 1
+        : -1;
     final indexChanged = previousIndex != _currentIndex;
     if (indexChanged) {
       _fireResync(_currentPosition);
     }
-    return indexChanged;
+    return indexChanged || previousApproaching != _approachingIndex;
+  }
+
+  bool get _hasTimedLines =>
+      _lyricsResult.lyrics.isNotEmpty &&
+      _lyricsResult.isSynced &&
+      !_settings.experimentalStripTimestampsBeforeRender.current;
+
+  Duration get _adjustedPosition =>
+      _currentPosition + globalOffset + _trackOffset;
+
+  Duration get _lineLeadIn =>
+      Duration(milliseconds: _settings.lineLeadInMs.current);
+
+  /// Time until the row after the current one starts, or null when there is
+  /// none.
+  Duration? _untilNextLine(Duration adjustedPosition) {
+    final next = _currentIndex + 1;
+    if (next >= _lyricsResult.lyrics.length) return null;
+    final until = _lyricsResult.lyrics[next].startTime - adjustedPosition;
+    return until > Duration.zero ? until : null;
+  }
+
+  void _armLineBoundaryTimer() {
+    _lineBoundaryTimer?.cancel();
+    _lineBoundaryTimer = null;
+    if (_disposed || !_isPlaying || !_hasTimedLines) return;
+    final until = _untilNextLine(_adjustedPosition);
+    if (until == null) return;
+    // The earlier of: the next row starting to approach, or it starting.
+    final approachIn = until - _lineLeadIn;
+    final wait = approachIn > Duration.zero ? approachIn : until;
+    _lineBoundaryTimer = Timer(wait, () {
+      _lineBoundaryTimer = null;
+      if (_disposed || !_isPlaying) return;
+      // Extrapolate like the platform tickers do: last position plus the wall
+      // time since it arrived. This never runs ahead of the next real poll.
+      _setCurrentPosition(_currentPosition + _positionClock.elapsed);
+      _extrapolatedTo = _currentPosition;
+      if (_updateCurrentIndex()) notifyListeners();
+    });
   }
 
   void _setCurrentPosition(Duration position, {bool forceResync = false}) {
     if (_currentPosition == position) return;
+    final ahead = _extrapolatedTo;
+    _extrapolatedTo = null;
+    if (ahead != null && !forceResync) {
+      // An event carrying the last polled position, sent before the poll has
+      // caught up with the extrapolated one, is stale rather than a seek
+      // back: keep the position instead of jumping back and resyncing.
+      final behind = ahead - position;
+      if (behind > Duration.zero && behind <= _extrapolationSlack) {
+        _extrapolatedTo = ahead;
+        return;
+      }
+    }
+    _positionClock.reset();
     final previousPosition = _currentPosition;
     _currentPosition = position;
     currentPositionNotifier.value = position;
@@ -1684,6 +1769,7 @@ class LyricsProvider with ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _lineBoundaryTimer?.cancel();
     _lyricsScope?.cancel();
     _translationScope?.cancel();
     for (final scope in _manualFetchScopes.values) {

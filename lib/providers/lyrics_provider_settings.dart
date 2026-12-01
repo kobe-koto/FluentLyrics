@@ -51,6 +51,10 @@ class LyricsProviderSettings {
   set richSyncThresholdMs(Setting<int> value) =>
       _set(PrefSettings.richSyncThresholdMs, value);
 
+  Setting<int> get lineLeadInMs => _get(PrefSettings.lineLeadInMs);
+  set lineLeadInMs(Setting<int> value) =>
+      _set(PrefSettings.lineLeadInMs, value);
+
   Setting<bool> get annotationEnabled => _get(PrefSettings.annotationEnabled);
   set annotationEnabled(Setting<bool> value) =>
       _set(PrefSettings.annotationEnabled, value);

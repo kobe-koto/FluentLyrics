@@ -424,6 +424,90 @@ class _InterludeListProvider extends _TestLyricsProvider {
   }
 }
 
+class _RichSeedProvider extends _TestLyricsProvider {
+  static final List<Lyric> _lines = [
+    Lyric(
+      startTime: Duration.zero,
+      text: 'Hello world',
+      inlineParts: [
+        LyricInlinePart(
+          startTime: Duration.zero,
+          endTime: const Duration(seconds: 6),
+          text: 'Hello ',
+        ),
+        LyricInlinePart(
+          startTime: const Duration(seconds: 6),
+          endTime: const Duration(seconds: 12),
+          text: 'world',
+        ),
+      ],
+    ),
+  ];
+
+  static final LyricsResult _result = LyricsResult(
+    lyrics: _lines,
+    source: '',
+    isSynced: true,
+  );
+
+  @override
+  List<Lyric> get lyrics => _lines;
+
+  @override
+  LyricsResult get lyricsResult => _result;
+
+  @override
+  Duration get currentPosition => const Duration(seconds: 10);
+}
+
+class _ApproachProvider extends _TestLyricsProvider {
+  static List<LyricInlinePart> _parts(String a, String b, int start) => [
+    LyricInlinePart(
+      startTime: Duration(milliseconds: start),
+      endTime: Duration(milliseconds: start + 400),
+      text: a,
+    ),
+    LyricInlinePart(
+      startTime: Duration(milliseconds: start + 400),
+      endTime: Duration(milliseconds: start + 800),
+      text: b,
+    ),
+  ];
+
+  static final List<Lyric> _lines = [
+    Lyric(
+      startTime: Duration.zero,
+      text: 'First line',
+      inlineParts: _parts('First ', 'line', 0),
+    ),
+    Lyric(
+      startTime: const Duration(milliseconds: 800),
+      text: 'Second line',
+      inlineParts: _parts('Second ', 'line', 800),
+    ),
+  ];
+
+  static final LyricsResult _result = LyricsResult(
+    lyrics: _lines,
+    source: '',
+    isSynced: true,
+  );
+
+  Duration position = const Duration(milliseconds: 300);
+
+  @override
+  List<Lyric> get lyrics => _lines;
+
+  @override
+  LyricsResult get lyricsResult => _result;
+
+  @override
+  int get approachingIndex => 1;
+
+  @override
+  Duration get currentPosition => position;
+}
+
 final Finder _blankLine = find.byWidgetPredicate(
   (widget) => widget is LyricLine && widget.lyric.text.isEmpty,
 );
@@ -849,6 +933,32 @@ void main() {
     },
   );
 
+  testWidgets('rich row seeds its resync snapshot from the live position', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _RichSeedProvider();
+    // The last resync happened at 1s (line start). The row is mounted at 10s,
+    // e.g. after a rotation remounts the list mid-line.
+    provider.positionResyncNotifier.value = const Duration(seconds: 1);
+
+    await tester.pumpWidget(
+      _buildHarness(
+        provider: provider,
+        width: 320,
+        height: 480,
+        onViewportResized: () {},
+      ),
+    );
+    await tester.pump();
+
+    final line = tester.widget<LyricLine>(find.byType(LyricLine));
+    expect(line.adjustedPosition, const Duration(seconds: 10));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
   testWidgets('interludes too short to animate stay a blank line', (
     tester,
   ) async {
@@ -873,6 +983,38 @@ void main() {
 
     expect(find.byType(InterludeIndicator), findsNothing);
     expect(tester.getSize(_blankLine).height, closeTo(restingHeight + 16, 0.5));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('the approaching row holds a resync snapshot', (tester) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _ApproachProvider();
+    await tester.pumpWidget(
+      _buildHarness(
+        provider: provider,
+        width: 320,
+        height: 480,
+        onViewportResized: () {},
+      ),
+    );
+    await tester.pump();
+    LyricLine second() => tester.widget<LyricLine>(
+      find.byWidgetPredicate(
+        (w) => w is LyricLine && w.lyric.text == 'Second line',
+      ),
+    );
+    expect(second().isApproaching, isTrue);
+    final snapshot = second().adjustedPosition;
+
+    // Its words already play on their own clock, which treats a moved
+    // position as an offset nudge. A live position on every rebuild would
+    // count playback twice.
+    provider.position = const Duration(milliseconds: 550);
+    provider.notifyListeners();
+    await tester.pump();
+    expect(second().adjustedPosition, snapshot);
 
     await tester.pumpWidget(const SizedBox.shrink());
     provider.dispose();

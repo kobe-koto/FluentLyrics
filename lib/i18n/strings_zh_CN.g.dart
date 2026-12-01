@@ -345,6 +345,9 @@ class Translations$settings$lyricConfig$zh_CN extends Translations$settings$lyri
 	@override String get richSyncThreshold => 'Rich Sync 片段阈值';
 	@override String get richSyncThresholdSubtitle => '短于该时长的词片段会整体高亮，而不播放进度擦除动画。设为 0 则每个片段都播放动画。';
 	@override String get richSyncThresholdReset => '重置为 800ms';
+	@override String get lineLeadIn => '下一行预聚焦';
+	@override String get lineLeadInSubtitle => '在下一行开始前提前这么久让它变清晰、变亮,第一个字唱出时已经就绪。换行时间不变,上一行会平缓淡出。0 为关闭。';
+	@override String get lineLeadInReset => '重置为 600ms';
 	@override String get annotation => '汉字假名注音';
 	@override String get annotationSubtitle => '在汉字上方以假名显示读音（当歌词源提供读音轨时；罗马音轨会转成假名）。';
 	@override String get kanjiReadingSplit => '逐字拆分读音';
@@ -420,7 +423,7 @@ class Translations$settings$experimental$zh_CN extends Translations$settings$exp
 	@override String get annotationFix => '注音汉字字号错位修复';
 	@override String get annotationFixSubtitle => '对有注音（ruby）标注的普通歌词行中的汉字启用字号调整（除以 0.9）。当注音基字比周围假名更小时使用。';
 	@override String get lineWideRichWipe => '整行逐字擦除';
-	@override String get lineWideRichWipeSubtitle => '高亮在整行范围内扫过,而非逐词独立擦除。每个字仍会抬升,扫过速度跟随该字时长。';
+	@override String get lineWideRichWipeSubtitle => '高亮以一道柔和的光带扫过整行,而非逐词独立擦除。扫过速度跟随每个字的时长,字符在光带经过时逐个上浮,长音会轻微放大并发光。';
 	@override String get stripTimestamps => '渲染前清除全部时间戳';
 	@override String get stripTimestampsSubtitle => '渲染前清掉行和逐字时间戳，让已同步歌词走非同步路径。不会改动缓存或已下载的歌词。';
 }

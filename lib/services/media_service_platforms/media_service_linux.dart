@@ -496,6 +496,13 @@ class LinuxMediaService extends MediaService implements MediaController {
     _pendingSeekPlayerBusName = playerBusName;
     _pendingSeekTarget = clampedPosition;
     _positionAnchor = clampedPosition;
+    // Report the target right away: listeners re-read [status] on the
+    // notification below, and the last tick still holds the pre-seek position,
+    // which would pull the current line back for a frame.
+    _status = MediaPlaybackStatus(
+      isPlaying: _status.isPlaying,
+      position: clampedPosition,
+    );
     // Anchor the clock at the seek target and keep ticking forward from it so
     // the progress bar advances during the confirmation window instead of
     // freezing on the target for up to [_seekConfirmationTimeout].

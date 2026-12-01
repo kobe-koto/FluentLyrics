@@ -151,6 +151,12 @@ class PrefSettings {
     read: _readInt,
     write: _writeInt,
   );
+  static final lineLeadInMs = PrefSetting<int>(
+    key: 'line_lead_in_ms',
+    defaultValue: AppDefaults.lineLeadInMs,
+    read: _readInt,
+    write: _writeInt,
+  );
   static final annotationEnabled = PrefSetting<bool>(
     key: 'annotation_enabled',
     defaultValue: AppDefaults.annotationEnabled,
@@ -418,6 +424,7 @@ class PrefSettings {
     linesBefore,
     landscapeLeadingSpace,
     richSyncThresholdMs,
+    lineLeadInMs,
     annotationEnabled,
     annotationBias,
     kanjiReadingSplitEnabled,

@@ -274,6 +274,7 @@ class _LyricsListState extends State<LyricsList> {
                 final lyric = lyrics[index];
                 final isHighlighted = index == currentIndex;
                 final isPrerendered = (index - currentIndex).abs() == 1;
+                final isApproaching = index == provider.approachingIndex;
                 final distance = (index - currentIndex).toDouble();
                 final hasRichInlineParts =
                     lyric.inlineParts != null && lyric.inlineParts!.isNotEmpty;
@@ -304,13 +305,16 @@ class _LyricsListState extends State<LyricsList> {
                             positionListenable: provider.positionResyncNotifier,
                             generationListenable:
                                 provider.resyncGenerationNotifier,
-                            subscribeToResync: isHighlighted,
+                            // The approaching row already plays its words, so
+                            // it holds a resync snapshot like the current one.
+                            subscribeToResync: isHighlighted || isApproaching,
                             fallbackPosition: provider.currentPosition,
                             builder: (context, currentPosition, generation) {
                               return _buildLyricLine(
                                 lyric: lyric,
                                 isHighlighted: isHighlighted,
                                 isPrerendered: isPrerendered,
+                                isApproaching: isApproaching,
                                 distance: distance,
                                 inViewport: inViewport,
                                 currentPosition: currentPosition,
@@ -322,6 +326,7 @@ class _LyricsListState extends State<LyricsList> {
                             lyric: lyric,
                             isHighlighted: isHighlighted,
                             isPrerendered: isPrerendered,
+                            isApproaching: isApproaching,
                             distance: distance,
                             inViewport: inViewport,
                             currentPosition: provider.currentPosition,
@@ -377,6 +382,7 @@ class _LyricsListState extends State<LyricsList> {
     required Lyric lyric,
     required bool isHighlighted,
     required bool isPrerendered,
+    required bool isApproaching,
     required double distance,
     required bool inViewport,
     required Duration currentPosition,
@@ -387,6 +393,7 @@ class _LyricsListState extends State<LyricsList> {
       lyric: lyric,
       isHighlighted: isHighlighted,
       isPrerendered: isPrerendered,
+      isApproaching: isApproaching,
       distance: distance,
       isManualScrolling: widget.isManualScrolling,
       blurEnabled: provider.blurEnabled.current,
@@ -1038,7 +1045,11 @@ class _RichLineResyncBridgeState extends State<_RichLineResyncBridge> {
     }
 
     if (widget.subscribeToResync) {
-      _resyncedPosition = widget.positionListenable.value;
+      // positionListenable holds the position of the last resync, which can
+      // be seconds old when this row is remounted mid-line (rotation, or
+      // scrolling back to a disposed row). The live position is current, and
+      // equals the resync position when the row has just become highlighted.
+      _resyncedPosition = widget.fallbackPosition;
       _generation = widget.generationListenable.value;
       widget.generationListenable.addListener(_handleResync);
     } else {
@@ -1060,7 +1071,7 @@ class _RichLineResyncBridgeState extends State<_RichLineResyncBridge> {
     return widget.builder(
       context,
       widget.subscribeToResync
-          ? (_resyncedPosition ?? widget.positionListenable.value)
+          ? (_resyncedPosition ?? widget.fallbackPosition)
           : widget.fallbackPosition,
       _generation,
     );

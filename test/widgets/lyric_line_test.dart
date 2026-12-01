@@ -1,5 +1,7 @@
 import 'package:fluent_lyrics/models/lyric_model.dart';
 import 'package:fluent_lyrics/utils/furigana_helper.dart';
+import 'package:fluent_lyrics/utils/line_wide_sweep.dart';
+import 'package:fluent_lyrics/widgets/line_wide_lyric.dart';
 import 'package:fluent_lyrics/widgets/lyric_line.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -271,6 +273,10 @@ Widget _buildMultiPartAnnotatedHarness() {
 }
 
 void main() {
+  _focusTests();
+  _leavingTests();
+  _approachingTests();
+
   testWidgets('translation animates out instead of being removed immediately', (
     tester,
   ) async {
@@ -444,51 +450,311 @@ void main() {
   });
 
   testWidgets('line-wide wipe sweeps one word at a time', (tester) async {
-    // Mid-way through the first word: only it has started filling, so exactly
-    // one word carries the progress wipe (ShaderMask).
+    // Mid-way through the first word: it is under the band, the next waits.
     await tester.pumpWidget(
       _buildLineWideHarness(
         adjustedPosition: const Duration(milliseconds: 150),
       ),
     );
     await tester.pump();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.band,
+      'world': SweepPhase.waiting,
+    });
 
-    // Past both words: the whole line is lit, so both words carry a wipe.
+    // Past both words: the whole line is lit.
     await tester.pumpWidget(
       _buildLineWideHarness(
         adjustedPosition: const Duration(milliseconds: 700),
       ),
     );
     await tester.pump();
-    expect(find.byType(ShaderMask), findsNWidgets(2));
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.lit,
+      'world': SweepPhase.lit,
+    });
   });
 
   testWidgets('line-wide wipe does not light words before their start', (
     tester,
   ) async {
-    // Before the line begins: no word is filled yet.
     await tester.pumpWidget(
       _buildLineWideHarness(
         adjustedPosition: const Duration(milliseconds: -50),
       ),
     );
     await tester.pump();
-    expect(find.byType(ShaderMask), findsNothing);
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.waiting,
+      'world': SweepPhase.waiting,
+    });
   });
 
   testWidgets('line-wide wipe keeps a finished word lit across a long gap', (
     tester,
   ) async {
     // Inside the gap: word 1 (ends 300ms) is done, word 2 (starts 2000ms) has
-    // not begun. The finished word keeps its lit overlay while the next stays
-    // dark, so exactly one word carries a wipe.
+    // not begun.
     await tester.pumpWidget(
       _buildGappedLineWideHarness(
         adjustedPosition: const Duration(milliseconds: 1000),
       ),
     );
     await tester.pump();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.lit,
+      'world': SweepPhase.waiting,
+    });
+  });
+
+  testWidgets('line-wide wipe uses no shader masks', (tester) async {
+    await tester.pumpWidget(
+      _buildLineWideHarness(
+        adjustedPosition: const Duration(milliseconds: 150),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(ShaderMask), findsNothing);
+    // The row's own fade sits above the line; nothing inside it fades.
+    expect(
+      find.descendant(
+        of: find.byType(LineWideLyric),
+        matching: find.byType(AnimatedOpacity),
+      ),
+      findsNothing,
+    );
+  });
+}
+
+Map<String, SweepPhase> _lineWidePhases(WidgetTester tester) => {
+  for (final word in tester.allRenderObjects.whereType<RenderLineWideWord>())
+    word.debugText: word.debugPhase,
+};
+
+Widget _buildFocusHarness({
+  bool isHighlighted = false,
+  bool isApproaching = false,
+  double distance = 1,
+  bool inViewport = true,
+  bool isManualScrolling = false,
+}) {
+  return MaterialApp(
+    home: Scaffold(
+      body: LyricLine(
+        lyric: Lyric(startTime: Duration.zero, text: 'Hello'),
+        isHighlighted: isHighlighted,
+        isPrerendered: false,
+        isApproaching: isApproaching,
+        distance: distance,
+        inViewport: inViewport,
+        isManualScrolling: isManualScrolling,
+        fontSize: 36,
+        inactiveScale: 0.85,
+        translationHighlightOnly: true,
+        experimentalRichInlineFontSizeGlitching: false,
+        experimentalAnnotationFontSizeGlitching: false,
+        experimentalLineWideRichWipe: false,
+        adjustedPosition: Duration.zero,
+        isPlaying: false,
+      ),
+    ),
+  );
+}
+
+bool _blurred(WidgetTester tester) =>
+    tester.widget<ImageFiltered>(find.byType(ImageFiltered)).enabled;
+
+double _rowOpacity(WidgetTester tester) =>
+    tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first).opacity;
+
+void _focusTests() {
+  testWidgets('the approaching row comes into focus before it starts', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildFocusHarness());
+    await tester.pump(const Duration(seconds: 1));
+    expect(_blurred(tester), isTrue);
+    expect(_rowOpacity(tester), lessThan(0.3));
+
+    await tester.pumpWidget(_buildFocusHarness(isApproaching: true));
+    expect(_rowOpacity(tester), 0.7);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(_blurred(tester), isFalse);
+  });
+
+  testWidgets('a row entering the viewport is blurred at once', (tester) async {
+    // A seek or double-tap jump mounts rows before they know they are in
+    // view; the blur they gain then must not animate in from sharp.
+    await tester.pumpWidget(_buildFocusHarness(inViewport: false));
+    expect(_blurred(tester), isFalse);
+    await tester.pumpWidget(_buildFocusHarness());
+    expect(_blurred(tester), isTrue);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(_blurred(tester), isTrue);
+  });
+
+  testWidgets('starting and ending a manual scroll is quick', (tester) async {
+    Duration fade() => tester
+        .widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first)
+        .duration;
+    await tester.pumpWidget(_buildFocusHarness(distance: 2));
+    await tester.pump(const Duration(seconds: 1));
+    expect(_blurred(tester), isTrue);
+
+    await tester.pumpWidget(
+      _buildFocusHarness(distance: 2, isManualScrolling: true),
+    );
+    expect(fade(), lyricRowFocusInDuration);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(_blurred(tester), isFalse);
+
+    // Back to auto-scroll: the blur returns at once, without the hold a row
+    // losing focus during playback gets.
+    await tester.pumpWidget(_buildFocusHarness(distance: 2));
+    expect(fade(), lyricRowFocusInDuration);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(_blurred(tester), isTrue);
+  });
+
+  testWidgets('a row losing focus during playback fades slowly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildFocusHarness(isHighlighted: true));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(_buildFocusHarness(distance: -1));
+    expect(
+      tester
+          .widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first)
+          .duration,
+      lyricRowFocusOutDuration,
+    );
+  });
+
+  testWidgets('the outgoing row stays sharp briefly, then blurs', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildFocusHarness(isHighlighted: true));
+    await tester.pump(const Duration(seconds: 1));
+    expect(_blurred(tester), isFalse);
+
+    await tester.pumpWidget(_buildFocusHarness(distance: -1));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(_blurred(tester), isFalse);
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(_blurred(tester), isTrue);
+  });
+}
+
+Widget _buildLeavingHarness({required bool isHighlighted}) {
+  return MaterialApp(
+    home: Scaffold(
+      body: LyricLine(
+        lyric: Lyric(
+          startTime: Duration.zero,
+          text: 'Hello world',
+          inlineParts: [
+            LyricInlinePart(
+              startTime: Duration.zero,
+              endTime: const Duration(milliseconds: 300),
+              text: 'Hello ',
+            ),
+            LyricInlinePart(
+              startTime: const Duration(milliseconds: 300),
+              endTime: const Duration(milliseconds: 600),
+              text: 'world',
+            ),
+          ],
+        ),
+        isHighlighted: isHighlighted,
+        // A jump to a line further away: neither current nor adjacent.
+        isPrerendered: false,
+        distance: isHighlighted ? 0 : 4,
+        fontSize: 36,
+        inactiveScale: 0.85,
+        translationHighlightOnly: true,
+        experimentalRichInlineFontSizeGlitching: false,
+        experimentalAnnotationFontSizeGlitching: false,
+        experimentalLineWideRichWipe: true,
+        adjustedPosition: const Duration(milliseconds: 150),
+        isPlaying: false,
+      ),
+    ),
+  );
+}
+
+void _leavingTests() {
+  testWidgets('a row jumped away from stays rich until it has faded', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildLeavingHarness(isHighlighted: true));
+    expect(find.byType(LineWideLyric), findsOneWidget);
+
+    // Dropping straight to plain text would draw its dimmed, unsung words
+    // fully white for a moment.
+    await tester.pumpWidget(_buildLeavingHarness(isHighlighted: false));
+    expect(find.byType(LineWideLyric), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(LineWideLyric), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(LineWideLyric), findsNothing);
+    expect(find.text('Hello world'), findsOneWidget);
+  });
+}
+
+Widget _buildApproachingHarness({required Duration position}) {
+  return MaterialApp(
+    home: Scaffold(
+      body: LyricLine(
+        lyric: Lyric(
+          startTime: const Duration(seconds: 1),
+          text: 'Hello world',
+          inlineParts: [
+            LyricInlinePart(
+              startTime: const Duration(seconds: 1),
+              endTime: const Duration(milliseconds: 1300),
+              text: 'Hello ',
+            ),
+            LyricInlinePart(
+              startTime: const Duration(milliseconds: 1300),
+              endTime: const Duration(milliseconds: 1600),
+              text: 'world',
+            ),
+          ],
+        ),
+        isHighlighted: false,
+        isPrerendered: true,
+        isApproaching: true,
+        distance: 1,
+        fontSize: 36,
+        inactiveScale: 0.85,
+        translationHighlightOnly: true,
+        experimentalRichInlineFontSizeGlitching: false,
+        experimentalAnnotationFontSizeGlitching: false,
+        experimentalLineWideRichWipe: true,
+        adjustedPosition: position,
+        isPlaying: true,
+      ),
+    ),
+  );
+}
+
+void _approachingTests() {
+  testWidgets('the approaching row waits dimmed and starts on time', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _buildApproachingHarness(position: const Duration(milliseconds: 500)),
+    );
+    await tester.pump(const Duration(milliseconds: 400)); // 900ms
+    final words = tester.allRenderObjects
+        .whereType<RenderLineWideWord>()
+        .toList();
+    final hello = words.singleWhere((w) => w.debugText == 'Hello ');
+    // Dimmed like the current row's unsung words, not drawn plain white.
+    expect(hello.debugDimAlpha, closeTo(0.4, 0.02));
+    expect(hello.debugPhase, SweepPhase.waiting);
+    await tester.pump(const Duration(milliseconds: 200)); // 1100ms
+    expect(hello.debugPhase, SweepPhase.band);
   });
 }

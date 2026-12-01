@@ -4,6 +4,7 @@ class AppDefaults {
   static const int linesBefore = 1;
   static const int landscapeLeadingSpace = 30;
   static const int richSyncThresholdMs = 800;
+  static const int lineLeadInMs = 600;
   static const bool annotationEnabled = false;
   static const int annotationBias = 500;
   static const bool kanjiReadingSplitEnabled = false;
