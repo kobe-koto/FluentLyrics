@@ -1,0 +1,31 @@
+name: Warm kanji readings cache
+
+# Keeps a fresh assets/kanji_readings cache on the default branch so releases
+# and tests survive a KANJIDIC2 (EDRDG) outage instead of hard-failing on the
+# download. The reusable prepare-kanji-readings workflow restores the existing
+# cache before every sync attempt, and that restore counts as an access that
+# resets GitHub's 7-day cache idle-eviction timer. So each run keeps the
+# previous good copy alive even when the download fails, and a single failed
+# cycle is fully covered by the next one.
+#
+# This only takes effect once the file is on the default branch; scheduled
+# workflows do not run from feature branches. Use the manual trigger to warm
+# or test it from anywhere.
+
+on:
+  schedule:
+    # Roughly every five days. Deliberately tighter than a weekly cadence so a
+    # delayed or skipped run still lands inside the 7-day eviction window.
+    - cron: '0 6 */5 * *'
+  workflow_dispatch:
+
+# Never run two warms at once (a manual trigger landing on a scheduled one).
+concurrency:
+  group: warm-kanji-cache
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    uses: ./.github/workflows/prepare-kanji-readings.yml
+    with:
+      extended_retry: true

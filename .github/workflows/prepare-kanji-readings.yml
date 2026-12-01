@@ -10,12 +10,27 @@ name: Prepare kanji readings
 
 on:
   workflow_call:
+    inputs:
+      extended_retry:
+        description: >-
+          Retry the KANJIDIC2 download with increasing backoff (used by the
+          scheduled cache-warm job). Normal callers leave this off so a build
+          is not held up for tens of minutes when EDRDG is down.
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      extended_retry:
+        description: Retry the KANJIDIC2 download with increasing backoff.
+        type: boolean
+        default: false
 
 jobs:
   kanji-readings:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # Covers the extended-retry path (backoff of 1+2+5+10 min between five
+    # attempts); ordinary callers finish in a couple of minutes regardless.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -46,7 +61,25 @@ jobs:
       - name: Sync kanji readings
         id: sync
         continue-on-error: true
-        run: ./tool/sync_kanji_readings.sh
+        env:
+          EXTENDED_RETRY: ${{ inputs.extended_retry }}
+        run: |
+          if [ "${EXTENDED_RETRY:-false}" != "true" ]; then
+            ./tool/sync_kanji_readings.sh
+            exit $?
+          fi
+          # Scheduled warm job: tolerate a longer EDRDG outage. The sync script
+          # already retries each download a few times; this adds increasing
+          # waits between whole attempts. Nothing blocks on this job, so it can
+          # afford to wait.
+          if ./tool/sync_kanji_readings.sh; then exit 0; fi
+          for delay in 60 120 300 600; do
+            echo "::warning::KANJIDIC2 sync failed; retrying in ${delay}s (EDRDG may be down)."
+            sleep "$delay"
+            if ./tool/sync_kanji_readings.sh; then exit 0; fi
+          done
+          echo "KANJIDIC2 sync failed after extended retry." >&2
+          exit 1
 
       - name: Fall back to cached kanji readings
         if: ${{ steps.sync.outcome == 'failure' }}
