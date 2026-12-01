@@ -1,10 +1,17 @@
 name: Test
 
+# A `push` trigger with only `tags-ignore` scopes the event to tags, so branch
+# pushes never matched and this workflow never ran on `main`. `branches: ['**']`
+# runs it on every branch push; tag pushes are handled by release.yml.
 on:
   push:
-    tags-ignore:
-      - '*'
+    branches:
+      - '**'
   pull_request:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   kanji-readings:
