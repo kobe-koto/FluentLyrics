@@ -349,6 +349,10 @@ jobs:
           - arch: x86_64
     runs-on: macos-latest
     timeout-minutes: 60
+    # Job-level so the signing step's `if` can test it; GitHub forbids reading
+    # secrets.* directly in an `if`. Empty when the secret is unset.
+    env:
+      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -389,6 +393,45 @@ jobs:
           name: kanji-readings
           path: assets/kanji_readings
 
+      # Import one fixed self-signed code-signing cert so the app has a stable
+      # signing identity across releases. It is NOT notarized, so first launch
+      # still shows Gatekeeper's "Apple cannot verify" prompt once; but because
+      # every release reuses the same cert, macOS recognizes an updated build as
+      # the already-approved app and does not re-prompt on update. Skipped when
+      # the secret is absent, leaving the ad-hoc "-" identity in place.
+      - name: Import signing certificate
+        id: signing
+        if: ${{ env.MACOS_CERT_P12 != '' }}
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+        run: |
+          cert_path="$RUNNER_TEMP/signing.p12"
+          keychain_path="$RUNNER_TEMP/build.keychain-db"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$cert_path"
+          security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$keychain_path"
+          security import "$cert_path" -P "$MACOS_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$keychain_path" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: \
+            -k "$MACOS_KEYCHAIN_PASSWORD" "$keychain_path" >/dev/null
+          # Prepend our keychain to the search list so codesign finds the identity.
+          security list-keychains -d user -s "$keychain_path" \
+            $(security list-keychains -d user | sed 's/[[:space:]]*"//g')
+          # No -v: a self-signed cert is untrusted, so `-v` (valid only) hides
+          # it, but codesign can still sign with it (trust gates verification,
+          # not signing). Grab the name from the numbered identity line.
+          identity=$(security find-identity -p codesigning "$keychain_path" \
+            | awk -F '"' '/^[[:space:]]*[0-9]+\)/{print $2; exit}')
+          if [ -z "$identity" ]; then
+            echo "No code-signing identity found in the imported keychain." >&2
+            security find-identity -p codesigning "$keychain_path" >&2 || true
+            exit 1
+          fi
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
       - name: Build macOS
         env:
           RELEASE_VERSION: ${{ needs.prepare-version.outputs.build_version }}
@@ -400,6 +443,11 @@ jobs:
           # of the app/Dart code is compiled.
           FLUTTER_XCODE_ARCHS: ${{ matrix.arch }}
           FLUTTER_XCODE_ONLY_ACTIVE_ARCH: 'NO'
+          # Empty when no cert secret is set, so the project's ad-hoc "-" stays.
+          # bundle_mediaremote_adapter.sh reads EXPANDED_CODE_SIGN_IDENTITY, so the
+          # framework gets signed with the same identity.
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+          FLUTTER_XCODE_CODE_SIGN_STYLE: ${{ steps.signing.outputs.identity && 'Manual' || '' }}
         run: |
           mkdir -p "$DEBUG_SYMBOLS_DIR"
           flutter build macos --release --split-debug-info="$DEBUG_SYMBOLS_DIR"
