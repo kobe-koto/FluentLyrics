@@ -113,6 +113,12 @@ git clone --recurse-submodules <repo-url>
 flutter run
 ```
 
+# License
+
+This project is licensed under the AGPL v3 (see ./LICENSE).
+
+Use of project trademarks is subject to the Trademark Policy (see ./TRADEMARK.md).
+
 ## Trademarks and Attribution
 
 Provider names and logos shown in the app (LRCLIB, Musixmatch, NetEase Cloud Music, QQ Music, Kugou Music, YouTube Music) are trademarks of their respective owners. Fluent Lyrics is not affiliated with, sponsored by, or endorsed by them. The logo files are not covered by the AGPL-3.0 license; sources and owners are listed in [assets/provider_logos/NOTICE](assets/provider_logos/NOTICE), which also appears under About > Open-source licenses in the app.
