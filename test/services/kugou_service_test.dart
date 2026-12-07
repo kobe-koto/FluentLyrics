@@ -17,6 +17,10 @@ void main() {
 
     expect(result.isFailure, isFalse);
     expect(result.source, 'Kugou Music');
+    expect(
+      result.sourceUrl,
+      'https://www.kugou.com/song/#hash=hash&album_id=1',
+    );
     expect(result.lyrics.map((line) => line.text), ['hello', 'world']);
     expect(client.requests.map((request) => request.url.path), [
       '/api/v3/search/song',
@@ -76,6 +80,7 @@ class _KugouTestClient extends http.BaseClient {
               'songname': 'Song',
               'singername': 'Artist',
               'hash': 'hash',
+              'album_id': 1,
               'duration': 180,
             },
           ],

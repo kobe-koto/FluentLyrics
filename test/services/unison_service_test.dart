@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fluent_lyrics/models/lyric_model.dart';
 import 'package:fluent_lyrics/services/lyrics_request_scope.dart';
 import 'package:fluent_lyrics/services/providers/unison_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -124,6 +125,12 @@ void main() {
       result.contributorUrl,
       'https://unison.betterlyrics.org/curator/abc123',
     );
+    expect(result.effectiveContributors, const [
+      LyricsCredit(
+        name: 'boidu',
+        url: 'https://unison.betterlyrics.org/curator/abc123',
+      ),
+    ]);
   });
 
   test('keeps the song link when there is no submitter', () async {
@@ -134,6 +141,8 @@ void main() {
 
     expect(result.contributor, isNull);
     expect(result.contributorUrl, isNull);
+    expect(result.contributors, isNull);
+    expect(result.effectiveContributors, isEmpty);
     expect(result.sourceUrl, isNotNull);
   });
 

@@ -172,6 +172,38 @@ class LyricsReading {
   );
 }
 
+/// A named credit (lyrics or translation contributor) with an optional link
+/// to the person's page on the provider.
+class LyricsCredit {
+  final String name;
+  final String? url;
+
+  const LyricsCredit({required this.name, this.url});
+
+  Map<String, dynamic> toJson() => {'name': name, if (url != null) 'url': url};
+
+  factory LyricsCredit.fromJson(Map<String, dynamic> json) =>
+      LyricsCredit(name: json['name'] as String, url: json['url'] as String?);
+
+  static List<LyricsCredit>? listFromJson(Object? raw) {
+    if (raw is! List) return null;
+    return raw
+        .whereType<Map>()
+        .map((e) => LyricsCredit.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is LyricsCredit && other.name == name && other.url == url;
+
+  @override
+  int get hashCode => Object.hash(name, url);
+
+  @override
+  String toString() => 'LyricsCredit($name, $url)';
+}
+
 class LyricsResult {
   final List<Lyric> lyrics;
   final String source;
@@ -182,12 +214,18 @@ class LyricsResult {
   final String? contributor;
   final String? copyright;
 
-  /// Link for the source credit, e.g. the Unison song page. Providers whose
-  /// terms require a linked credit set it; the info line renders it as a link.
+  /// Link for the source credit: the provider's public song page, when it
+  /// has one (Netease, QQ Music, Kugou, YouTube Music, Musixmatch, Unison).
+  /// The info line renders it as the `[Source]` link.
   final String? sourceUrl;
 
-  /// Link for [contributor], e.g. the Unison curator page.
+  /// Link for [contributor], e.g. the Unison curator page. Legacy single
+  /// credit; prefer [contributors] and read [effectiveContributors].
   final String? contributorUrl;
+
+  /// Lyrics contributors in credit order. Null on results written before
+  /// the list existed; [effectiveContributors] falls back to [contributor].
+  final List<LyricsCredit>? contributors;
   final bool isPureMusic;
   final Map<String, String>? metadata;
   final List<Map<String, String>>? rawTranslation;
@@ -201,6 +239,14 @@ class LyricsResult {
   final bool translation;
   final String? translationProvider;
   final String? translationContributor;
+
+  /// Song page the translation came from, when the provider has one.
+  final String? translationSourceUrl;
+
+  /// Translation contributors. Null on older results;
+  /// [effectiveTranslationContributors] falls back to
+  /// [translationContributor].
+  final List<LyricsCredit>? translationContributors;
   final LyricProviderType? sourceProvider;
   final bool translationInvalidatable;
 
@@ -209,6 +255,57 @@ class LyricsResult {
 
   bool get isFailure =>
       failureMessage != null && failureMessage!.trim().isNotEmpty;
+
+  static String? _clean(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  static List<LyricsCredit> _credits(
+    List<LyricsCredit>? list,
+    String? legacyName,
+    String? legacyUrl,
+  ) {
+    if (list != null) {
+      final cleaned = [
+        for (final credit in list)
+          if (_clean(credit.name) != null)
+            LyricsCredit(name: credit.name.trim(), url: _clean(credit.url)),
+      ];
+      if (cleaned.isNotEmpty) return cleaned;
+    }
+    final name = _clean(legacyName);
+    if (name == null) return const [];
+    return [LyricsCredit(name: name, url: _clean(legacyUrl))];
+  }
+
+  /// [contributors], or a single credit built from the legacy
+  /// [contributor] / [contributorUrl] pair. Blank names are dropped.
+  List<LyricsCredit> get effectiveContributors =>
+      _credits(contributors, contributor, contributorUrl);
+
+  static final _llmLegacyContributor = RegExp(
+    r'^Model\s+(.*?),\s*Request Elapsed\b.*$',
+  );
+
+  /// Legacy [translationContributor] as a credit name. Drops the `unknown`
+  /// sentinel older caches wrote and reduces the LLM
+  /// `Model X, Request Elapsed Ns` note to the model name.
+  static String? _legacyTranslationName(String? value) {
+    final cleaned = _clean(value);
+    if (cleaned == null || cleaned == 'unknown') return null;
+    final llm = _llmLegacyContributor.firstMatch(cleaned);
+    if (llm != null) return _clean(llm.group(1));
+    return cleaned;
+  }
+
+  /// [translationContributors], or a single credit from the legacy
+  /// [translationContributor]. Blank names are dropped.
+  List<LyricsCredit> get effectiveTranslationContributors => _credits(
+    translationContributors,
+    _legacyTranslationName(translationContributor),
+    null,
+  );
 
   LyricsResult({
     required this.lyrics,
@@ -221,12 +318,15 @@ class LyricsResult {
     this.copyright,
     this.sourceUrl,
     this.contributorUrl,
+    this.contributors,
     this.isPureMusic = false,
     this.metadata,
     this.language,
     this.translation = false,
     this.translationProvider,
     this.translationContributor,
+    this.translationSourceUrl,
+    this.translationContributors,
     this.rawTranslation,
     this.artworkUrls,
     this.reading,
@@ -293,12 +393,15 @@ class LyricsResult {
     String? copyright,
     String? sourceUrl,
     String? contributorUrl,
+    List<LyricsCredit>? contributors,
     bool? isPureMusic,
     Map<String, String>? metadata,
     String? language,
     bool? translation,
     String? translationProvider,
     String? translationContributor,
+    String? translationSourceUrl,
+    List<LyricsCredit>? translationContributors,
     List<Map<String, String>>? rawTranslation,
     List<String>? artworkUrls,
     LyricsReading? reading,
@@ -317,6 +420,7 @@ class LyricsResult {
       copyright: copyright ?? this.copyright,
       sourceUrl: sourceUrl ?? this.sourceUrl,
       contributorUrl: contributorUrl ?? this.contributorUrl,
+      contributors: contributors ?? this.contributors,
       isPureMusic: isPureMusic ?? this.isPureMusic,
       metadata: metadata ?? this.metadata,
       language: language ?? this.language,
@@ -324,6 +428,9 @@ class LyricsResult {
       translationProvider: translationProvider ?? this.translationProvider,
       translationContributor:
           translationContributor ?? this.translationContributor,
+      translationSourceUrl: translationSourceUrl ?? this.translationSourceUrl,
+      translationContributors:
+          translationContributors ?? this.translationContributors,
       rawTranslation: rawTranslation ?? this.rawTranslation,
       artworkUrls: artworkUrls ?? this.artworkUrls,
       reading: reading ?? this.reading,
@@ -385,6 +492,8 @@ class LyricsResult {
     'copyright': copyright,
     if (sourceUrl != null) 'sourceUrl': sourceUrl,
     if (contributorUrl != null) 'contributorUrl': contributorUrl,
+    if (contributors != null)
+      'contributors': contributors!.map((c) => c.toJson()).toList(),
     'isPureMusic': isPureMusic,
     if (metadata != null) 'metadata': metadata,
     if (language != null) 'language': language,
@@ -392,6 +501,12 @@ class LyricsResult {
     if (translationProvider != null) 'translationProvider': translationProvider,
     if (translationContributor != null)
       'translationContributor': translationContributor,
+    if (translationSourceUrl != null)
+      'translationSourceUrl': translationSourceUrl,
+    if (translationContributors != null)
+      'translationContributors': translationContributors!
+          .map((c) => c.toJson())
+          .toList(),
     if (rawTranslation != null) 'rawTranslation': rawTranslation,
     if (artworkUrls != null) 'artworkUrls': artworkUrls,
     if (reading != null) 'reading': reading!.toJson(),
@@ -412,6 +527,7 @@ class LyricsResult {
     copyright: json['copyright'] as String?,
     sourceUrl: json['sourceUrl'] as String?,
     contributorUrl: json['contributorUrl'] as String?,
+    contributors: LyricsCredit.listFromJson(json['contributors']),
     isPureMusic: json['isPureMusic'] as bool? ?? false,
     metadata: json['metadata'] != null
         ? Map<String, String>.from(json['metadata'])
@@ -420,6 +536,10 @@ class LyricsResult {
     translation: json['translation'] as bool? ?? false,
     translationProvider: json['translationProvider'] as String?,
     translationContributor: json['translationContributor'] as String?,
+    translationSourceUrl: json['translationSourceUrl'] as String?,
+    translationContributors: LyricsCredit.listFromJson(
+      json['translationContributors'],
+    ),
     rawTranslation: json['rawTranslation'] != null
         ? (json['rawTranslation'] as List)
               .map((e) => Map<String, String>.from(e as Map))

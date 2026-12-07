@@ -79,9 +79,11 @@ Provider services:
 | `musixmatch` | `MusixmatchService` | Android API (`apic.musixmatch.com`, `android-player-v1.0`); token in secure storage. Placeholder tokens are not saved. 401 `renew` fetches a new token and does not replace a usable token with a placeholder |
 | `netease` | `NeteaseService` | EAPI search; can return reading tracks |
 | `qqmusic` | `QQMusicService` | Signed `musics.fcg` search; encrypted lyric payload in `qqmusic_lyric_decoder.dart`; word-level kana |
-| `unison` | `UnisonService` | `GET unison.betterlyrics.org/lyrics` (song, main artist, album, duration); TTML via `ttml_parser.dart`, LRC, or plain. 404 `NOT_FOUND` is empty, not a failure. Unison's terms require a linked credit next to the lyrics, so the result carries `sourceUrl` (song page) and `contributorUrl` (curator page), persisted in `LyricCache`, and `_LyricsInfoLine` renders "Lyrics from Unison · submitted by NAME" with both links. Never relabel these lyrics as another provider. LRC may use `[start~end]` line headers and `<end><start>` word-tag pairs, which `UnisonService` parses itself. Results with `sourceUrl` are excluded from Richify as target and as source (`RichifyHelper.isEligible`) |
+| `unison` | `UnisonService` | `GET unison.betterlyrics.org/lyrics` (song, main artist, album, duration); TTML via `ttml_parser.dart`, LRC, or plain. 404 `NOT_FOUND` is empty, not a failure. Unison's terms require a linked credit next to the lyrics, so the result carries `sourceUrl` (song page) and a `contributors` credit linked to the curator page. The provider name and `[Source]` on the credit row are those two required links, both visible next to the lyrics. Never relabel these lyrics as another provider. LRC may use `[start~end]` line headers and `<end><start>` word-tag pairs, which `UnisonService` parses itself. Unison results are excluded from Richify as target and as source (`RichifyHelper.isEligible`), because relabelling moves the required credit off the provider's own timing |
 | `cache` | `LyricsCacheService` | Isar, not a network source |
 | `llm` | `LlmTranslationService` | Translation only |
+
+Every provider that has a public song page fills `LyricsResult.sourceUrl` (and `translationSourceUrl` on its bundled translation); the info rows link it. Netease derives `https://music.163.com/#/song?id=<id>` and user credits from `lyricUser` / `transUser` (`#/user/home?id=<userid>`), QQ Music `https://y.qq.com/n/ryqq/songDetail/<songMid>`, Kugou `https://www.kugou.com/song/#hash=<hash>&album_id=<albumId>`, YouTube Music `https://music.youtube.com/watch?v=<videoId>`, Musixmatch the track's `track_share_url` with its `utm_*` parameters stripped, and Unison `https://unison.betterlyrics.org/song/<videoId>`. LRCLIB has no verified per-lyric page, so it keeps no source link. Musixmatch translation authors come from `translation.user.user_name` and are shown as names only (profiles are often private). The LLM translation names the model as its contributor.
 
 `lyricProviderTypeFromSource` maps display names such as `Netease Music` and `QQ Music` back to the enum. Cached rows strip a trailing `(cached)` before that mapping. Keep those strings stable or update both sides.
 
@@ -93,7 +95,21 @@ Provider services:
 
 `LyricsResult` is one provider payload: lines, source label, sync flags, credits, artwork URLs, optional `LyricsReading` (`kana` or `romaji`), language, and translation fields. `translation: true` means this result is a translation payload rather than the primary lyrics.
 
+Credits are `LyricsCredit { name, url }` lists on `contributors` and `translationContributors`, next to `sourceUrl` and `translationSourceUrl`. The older single `contributor` / `contributorUrl` / `translationContributor` fields stay for cached rows and stored JSON; `effectiveContributors` and `effectiveTranslationContributors` merge them (list first, else one credit from the legacy pair, dropping blank names). New code sets the lists and reads the effective getters. Both are persisted in `LyricCache` (embedded `CreditItem`) and `TranslationCache`, and older rows without them still load.
+
 `LyricsResult.trim()` drops leading and trailing blank lines and collapses consecutive blanks. `copyWith` does not. Callers that want padding preserved must not run the result through `trim()`.
+
+## Attribution
+
+The info rows under the lyrics (`_LyricsInfoLine` in `lib/widgets/screen/lyrics/lyrics_list.dart`) use one format for every provider:
+
+```text
+Lyrics from [Provider](website) [Source](song page) - submitted by [name](link), [name](link)
+Translation from [Provider](website) [Source](song page) - submitted by [name](link)
+Written by / Composer / Copyright rows
+```
+
+Each bracketed item is a tappable link when a URL exists and plain text otherwise; the rows are a `Wrap`, so they break on narrow screens. Missing pieces are omitted: no website means a plain provider name (`LLM Translation`), no song page drops `[Source]`, no contributors drops `- submitted by ...`. The translation row appears only when a translation is displayed. The provider name is `LyricProviderType.localizedName` from `sourceProvider` (or `lyricProviderTypeFromSource` on the label with `(cached)` stripped), falling back to the raw label; a `✨ Richified` marker is re-appended after the row. Unknown labels keep their raw text. Templates live in `t.lyrics.info` (`lyricsFrom`, `translationFrom`, `sourceLink`, `submittedBy`, `creditSeparator`).
 
 ## Cache
 

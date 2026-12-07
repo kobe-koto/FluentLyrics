@@ -36,6 +36,10 @@ class QQMusicService {
     return language == 'zh_CN';
   }
 
+  /// Public song page for [songMid].
+  static String songPageUrl(String songMid) =>
+      'https://y.qq.com/n/ryqq/songDetail/${Uri.encodeComponent(songMid)}';
+
   Future<LyricsResult> fetchLyrics({
     required String title,
     required List<String> artist,
@@ -99,6 +103,7 @@ class QQMusicService {
         }
 
         onStatusUpdate?.call('[QQMusic] Processing lyrics...');
+        final songUrl = songPageUrl(songMid);
         final parseResult = _parseLyrics(
           lyric,
           trimMetadata: trimMetadata,
@@ -138,6 +143,7 @@ class QQMusicService {
                 translation: true,
                 language: 'zh_CN',
                 translationProvider: 'QQ Music',
+                translationSourceUrl: songUrl,
               ),
             );
           }
@@ -146,6 +152,7 @@ class QQMusicService {
         return LyricsResult(
           lyrics: parseResult.lyrics,
           source: 'QQ Music',
+          sourceUrl: songUrl,
           reading: LyricsReadingHelper.fromQqPayload(
             lyric: lyricsResponse.lyric,
             roma: lyricsResponse.roma,

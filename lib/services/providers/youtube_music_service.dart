@@ -75,6 +75,8 @@ class YoutubeMusicService {
       return LyricsResult(
         lyrics: lyrics,
         source: 'YouTube Music',
+        sourceUrl:
+            'https://music.youtube.com/watch?v=${Uri.encodeComponent(match.videoId)}',
         isSynced: lyrics.any((line) => line.startTime != Duration.zero),
       );
     } catch (error) {

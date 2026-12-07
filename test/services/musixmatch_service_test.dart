@@ -54,6 +54,68 @@ void main() {
     expect(result.lyrics, isEmpty);
   });
 
+  test('links the track share page without utm parameters', () async {
+    final result = await _fetch(
+      _macro(
+        shareUrl:
+            'https://www.musixmatch.com/lyrics/13950465/lemon'
+            '?utm_source=application&utm_campaign=api&utm_medium=musixmatch-android',
+        subtitleList: [
+          {
+            'subtitle': {
+              'subtitle_body': '[00:01.00]hello',
+              'subtitle_language': 'en',
+            },
+          },
+        ],
+      ),
+    );
+
+    expect(
+      result.sourceUrl,
+      'https://www.musixmatch.com/lyrics/13950465/lemon',
+    );
+    expect(
+      MusixmatchService.trackPageUrl(
+        'https://www.musixmatch.com/lyrics/1/x?utm_source=a&share=1',
+      ),
+      'https://www.musixmatch.com/lyrics/1/x?share=1',
+    );
+    expect(MusixmatchService.trackPageUrl(''), isNull);
+    expect(MusixmatchService.trackPageUrl('not a url'), isNull);
+  });
+
+  test('keeps translation authors as names without profile links', () {
+    expect(
+      MusixmatchService.translationCredits([
+        {
+          'translation': {
+            'user': {'user_name': 'Diego Khalifa'},
+          },
+        },
+        {
+          'translation': {
+            'user': {'user_name': 'Diego Khalifa'},
+          },
+        },
+        {
+          'translation': {
+            'user': {'user_name': ' someone '},
+          },
+        },
+        {
+          'translation': {'user_name': null},
+        },
+        'junk',
+      ]),
+      const [
+        LyricsCredit(name: 'Diego Khalifa'),
+        LyricsCredit(name: 'someone'),
+      ],
+    );
+    expect(MusixmatchService.translationCredits(const []), isNull);
+  });
+
   test('a missing count does not discard richsync', () async {
     final result = await _fetch(
       _macro(
@@ -257,6 +319,7 @@ String _macro({
   int? available,
   List<Map<String, dynamic>>? subtitleList,
   String? richsyncBody,
+  String? shareUrl,
 }) {
   final header = <String, dynamic>{'status_code': 200};
   if (available != null) header['available'] = available;
@@ -271,6 +334,15 @@ String _macro({
               if (subtitleList != null) 'body': {'subtitle_list': subtitleList},
             },
           },
+          if (shareUrl != null)
+            'matcher.track.get': {
+              'message': {
+                'header': {'status_code': 200},
+                'body': {
+                  'track': {'track_share_url': shareUrl},
+                },
+              },
+            },
           if (richsyncBody != null)
             'track.richsync.get': {
               'message': {

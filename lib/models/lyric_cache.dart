@@ -22,6 +22,9 @@ class LyricCache {
   String? copyright;
   String? sourceUrl;
   String? contributorUrl;
+
+  /// Lyrics contributors. Null on rows written before this field existed.
+  List<CreditItem>? contributors;
   List<String>? artworkUrls;
   late bool isPureMusic;
   late List<LyricItem> lyrics;
@@ -53,6 +56,7 @@ class LyricCache {
       copyright: copyright,
       sourceUrl: sourceUrl,
       contributorUrl: contributorUrl,
+      contributors: _creditsFromItems(contributors),
       isPureMusic: isPureMusic,
       artworkUrls: artworkUrls,
     );
@@ -71,6 +75,7 @@ class LyricCache {
     cache.copyright = result.copyright;
     cache.sourceUrl = result.sourceUrl;
     cache.contributorUrl = result.contributorUrl;
+    cache.contributors = _itemsFromCredits(result.contributors);
     cache.isPureMusic = result.isPureMusic;
     cache.artworkUrls = result.artworkUrls;
     cache.lyrics = result.lyrics
@@ -98,6 +103,17 @@ List<LyricInlinePart>? _partsFromItems(List<LyricItemInlinePart>? items) =>
         )
         .toList();
 
+List<LyricsCredit>? _creditsFromItems(List<CreditItem>? items) =>
+    items?.map((c) => LyricsCredit(name: c.name, url: c.url)).toList();
+
+List<CreditItem>? _itemsFromCredits(List<LyricsCredit>? credits) => credits
+    ?.map(
+      (c) => CreditItem()
+        ..name = c.name
+        ..url = c.url,
+    )
+    .toList();
+
 List<LyricItemInlinePart>? _itemsFromParts(List<LyricInlinePart>? parts) =>
     parts
         ?.map(
@@ -119,6 +135,12 @@ class TranslationCache {
   String? sourceProvider;
   late String translationProvider;
   late String? translationContributor;
+
+  /// Song page of the translation. Null on older rows.
+  String? translationSourceUrl;
+
+  /// Translation contributors. Null on older rows.
+  List<CreditItem>? translationContributors;
   late String language;
   late bool translationInvalidatable;
   late List<TranslationItem> lyrics;
@@ -151,6 +173,8 @@ class TranslationCache {
       translation: true,
       translationProvider: translationProvider,
       translationContributor: translationContributor,
+      translationSourceUrl: translationSourceUrl,
+      translationContributors: _creditsFromItems(translationContributors),
       translationInvalidatable: translationInvalidatable,
     );
   }
@@ -164,7 +188,11 @@ class TranslationCache {
       ..source = result.source
       ..sourceProvider = result.sourceProvider?.name
       ..translationProvider = result.translationProvider ?? 'unknown'
-      ..translationContributor = result.translationContributor ?? 'unknown'
+      ..translationContributor = result.translationContributor
+      ..translationSourceUrl = result.translationSourceUrl
+      ..translationContributors = _itemsFromCredits(
+        result.translationContributors,
+      )
       ..language = result.language ?? 'en'
       ..translationInvalidatable = result.translationInvalidatable
       ..lyrics = result.lyrics
@@ -183,6 +211,13 @@ class TranslationCache {
           )
           .toList();
   }
+}
+
+/// Persisted [LyricsCredit].
+@embedded
+class CreditItem {
+  late String name;
+  String? url;
 }
 
 @embedded

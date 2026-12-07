@@ -556,6 +556,125 @@ final Finder _blankLine = find.byWidgetPredicate(
   (widget) => widget is LyricLine && widget.lyric.text.isEmpty,
 );
 
+/// One piece of an info row: its text, and whether it rendered as a link.
+typedef _InfoSegment = ({String text, bool link});
+
+void _collectInfo(Widget widget, List<_InfoSegment> out) {
+  switch (widget) {
+    case Text(:final data, :final style):
+      out.add((
+        text: data ?? '',
+        link: style?.decoration == TextDecoration.underline,
+      ));
+    case Wrap(:final children):
+      for (final child in children) {
+        _collectInfo(child, out);
+      }
+    case Padding(:final child):
+      if (child != null) _collectInfo(child, out);
+    case MouseRegion(:final child):
+      if (child != null) _collectInfo(child, out);
+    case GestureDetector(:final child):
+      if (child != null) _collectInfo(child, out);
+  }
+}
+
+class _InfoLineProvider extends _TestLyricsProvider {
+  _InfoLineProvider({required this.result, this.translation});
+
+  final LyricsResult result;
+  final LyricsResult? translation;
+
+  static final List<Lyric> _lines = [
+    Lyric(startTime: Duration.zero, text: 'One line'),
+  ];
+
+  @override
+  List<Lyric> get lyrics => result.lyrics.isEmpty ? _lines : result.lyrics;
+
+  @override
+  LyricsResult get lyricsResult => result;
+
+  @override
+  LyricsResult? get translationResult => translation;
+
+  @override
+  int get currentIndex => 0;
+}
+
+List<List<_InfoSegment>> _infoRows(WidgetTester tester) {
+  final column = tester.widget<Column>(
+    find.byKey(const ValueKey('lyricsInfoLine')),
+  );
+  final rows = <List<_InfoSegment>>[];
+  for (final child in column.children) {
+    if (child is! Padding || child.child == null) continue;
+    final segments = <_InfoSegment>[];
+    _collectInfo(child.child!, segments);
+    rows.add(segments);
+  }
+  return rows;
+}
+
+String _rowText(List<_InfoSegment> row) =>
+    row.map((segment) => segment.text).join();
+
+List<String> _rowLinks(List<_InfoSegment> row) => [
+  for (final segment in row)
+    if (segment.link) segment.text,
+];
+
+LyricsResult _lyrics({
+  required String source,
+  LyricProviderType? provider,
+  String? sourceUrl,
+  String? writtenBy,
+  String? composer,
+  String? copyright,
+  List<LyricsCredit>? contributors,
+  String? contributor,
+  String? contributorUrl,
+}) => LyricsResult(
+  lyrics: const [],
+  source: source,
+  sourceProvider: provider,
+  sourceUrl: sourceUrl,
+  writtenBy: writtenBy,
+  composer: composer,
+  copyright: copyright,
+  contributors: contributors,
+  contributor: contributor,
+  contributorUrl: contributorUrl,
+);
+
+LyricsResult _translation({
+  required String provider,
+  String? sourceUrl,
+  String? legacyContributor,
+  List<LyricsCredit>? contributors,
+}) => LyricsResult(
+  lyrics: const [],
+  source: provider,
+  translation: true,
+  language: 'zh_CN',
+  translationProvider: provider,
+  translationSourceUrl: sourceUrl,
+  translationContributor: legacyContributor,
+  translationContributors: contributors,
+);
+
+Future<void> _pumpInfoLine(WidgetTester tester, LyricsProvider provider) async {
+  await tester.pumpWidget(
+    _buildHarness(
+      provider: provider,
+      width: 600,
+      height: 600,
+      onViewportResized: () {},
+    ),
+  );
+  await tester.pump();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -1116,6 +1235,215 @@ void main() {
         }
       }
     }
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('a Unison credit links the provider, the song and the curator', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _InfoLineProvider(
+      result: _lyrics(
+        source: 'Unison',
+        provider: LyricProviderType.unison,
+        sourceUrl: 'https://unison.betterlyrics.org/song/Ugr4KKK_SqY',
+        contributors: const [
+          LyricsCredit(
+            name: 'boidu',
+            url: 'https://unison.betterlyrics.org/curator/abc123',
+          ),
+        ],
+      ),
+    );
+    await _pumpInfoLine(tester, provider);
+
+    final rows = _infoRows(tester);
+    expect(rows, hasLength(1));
+    expect(
+      _rowText(rows.single),
+      'Lyrics from Unison Source - submitted by boidu',
+    );
+    expect(_rowLinks(rows.single), ['Unison', 'Source', 'boidu']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('Netease lyrics and translation each credit their own users', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _InfoLineProvider(
+      result: _lyrics(
+        source: 'Netease Music (cached)',
+        sourceUrl: 'https://music.163.com/#/song?id=536622304',
+        contributors: const [
+          LyricsCredit(
+            name: '意外的雪景',
+            url: 'https://music.163.com/#/user/home?id=44813993',
+          ),
+        ],
+      ),
+      translation: _translation(
+        provider: 'Netease Music (cached)',
+        sourceUrl: 'https://music.163.com/#/song?id=536622304',
+        contributors: const [
+          LyricsCredit(
+            name: 'Vanilla_haruka',
+            url: 'https://music.163.com/#/user/home?id=93746501',
+          ),
+        ],
+      ),
+    );
+    await _pumpInfoLine(tester, provider);
+
+    final rows = _infoRows(tester);
+    expect(rows, hasLength(2));
+    expect(
+      _rowText(rows[0]),
+      'Lyrics from Netease Music Source - submitted by 意外的雪景',
+    );
+    expect(_rowLinks(rows[0]), ['Netease Music', 'Source', '意外的雪景']);
+    expect(
+      _rowText(rows[1]),
+      'Translation from Netease Music Source - submitted by Vanilla_haruka',
+    );
+    expect(_rowLinks(rows[1]), ['Netease Music', 'Source', 'Vanilla_haruka']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('no source page and no contributors leaves just the provider', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _InfoLineProvider(
+      result: _lyrics(source: 'LRCLIB', provider: LyricProviderType.lrclib),
+    );
+    await _pumpInfoLine(tester, provider);
+
+    final rows = _infoRows(tester);
+    expect(rows, hasLength(1));
+    expect(_rowText(rows.single), 'Lyrics from LRCLIB');
+    expect(_rowLinks(rows.single), ['LRCLIB']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('metadata rows stay between the lyrics and translation rows', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _InfoLineProvider(
+      result: _lyrics(
+        source: 'QQ Music',
+        provider: LyricProviderType.qqmusic,
+        sourceUrl: 'https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV',
+        writtenBy: 'Writer',
+        composer: 'Composer',
+        copyright: 'Label',
+      ),
+      translation: _translation(provider: 'QQ Music'),
+    );
+    await _pumpInfoLine(tester, provider);
+
+    final rows = _infoRows(tester);
+    expect(rows.map(_rowText), [
+      'Lyrics from QQ Music Source',
+      'Written by: Writer',
+      'Composer: Composer',
+      'Copyright: Label',
+      'Translation from QQ Music',
+    ]);
+    expect(_rowLinks(rows.first), ['QQ Music', 'Source']);
+    expect(_rowLinks(rows.last), ['QQ Music']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('an LLM translation credits the model without links', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _InfoLineProvider(
+      result: _lyrics(source: 'LRCLIB', provider: LyricProviderType.lrclib),
+      translation: _translation(
+        provider: 'LLM Translation',
+        legacyContributor: 'Model gpt-x, Request Elapsed 3s',
+        contributors: const [LyricsCredit(name: 'gpt-x')],
+      ),
+    );
+    await _pumpInfoLine(tester, provider);
+
+    final rows = _infoRows(tester);
+    expect(
+      _rowText(rows.last),
+      'Translation from LLM Translation - submitted by gpt-x',
+    );
+    expect(_rowLinks(rows.last), isEmpty);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('the legacy single contributor still renders as a credit', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _InfoLineProvider(
+      result: _lyrics(
+        source: 'Unison',
+        provider: LyricProviderType.unison,
+        contributor: 'boidu',
+        contributorUrl: 'https://unison.betterlyrics.org/curator/abc123',
+      ),
+    );
+    await _pumpInfoLine(tester, provider);
+
+    final rows = _infoRows(tester);
+    expect(_rowText(rows.single), 'Lyrics from Unison - submitted by boidu');
+    expect(_rowLinks(rows.single), ['Unison', 'boidu']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('the Richify marker stays visible after a known provider', (
+    tester,
+  ) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _InfoLineProvider(
+      result: _lyrics(
+        source: 'Unison ✨ Richified',
+        provider: LyricProviderType.unison,
+        sourceUrl: 'https://unison.betterlyrics.org/song/Ugr4KKK_SqY',
+      ),
+    );
+    await _pumpInfoLine(tester, provider);
+
+    final rows = _infoRows(tester);
+    expect(_rowText(rows.single), 'Lyrics from Unison Source ✨ Richified');
+    expect(_rowLinks(rows.single), ['Unison', 'Source']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    provider.dispose();
+  });
+
+  testWidgets('an unknown source label stays as written', (tester) async {
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _InfoLineProvider(
+      result: _lyrics(source: 'Some Feed (cached)'),
+    );
+    await _pumpInfoLine(tester, provider);
+
+    final rows = _infoRows(tester);
+    expect(_rowText(rows.single), 'Lyrics from Some Feed');
+    expect(_rowLinks(rows.single), isEmpty);
 
     await tester.pumpWidget(const SizedBox.shrink());
     provider.dispose();

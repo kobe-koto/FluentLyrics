@@ -347,15 +347,15 @@
     "startPlaying": "請開始播放音樂",
     "pureMusic": "純音樂 / 器樂",
     "info": {
-      "source": "來源：{{value}}",
       "writtenBy": "作詞：{{value}}",
       "composer": "作曲：{{value}}",
-      "contributor": "貢獻者：{{value}}",
       "copyright": "版權：{{value}}",
-      "translationProvider": "翻譯來源：{{value}}",
-      "translationContributor": "翻譯貢獻者：{{value}}",
-      "lyricsFrom": "歌詞來自 {{value}}",
-      "submittedBy": "由 {{value}} 提交"
+      "lyricsFrom": "歌詞來自",
+      "translationFrom": "翻譯來自",
+      "sourceLink": "來源",
+      "submittedBy": "提交者",
+      "creditSeparator": "、",
+      "richified": "✨ Richified"
     }
   },
   "permission": {

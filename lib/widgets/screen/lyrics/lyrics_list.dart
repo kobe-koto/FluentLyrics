@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../i18n/strings.g.dart';
 import '../../../models/lyric_model.dart';
+import '../../../models/lyric_provider_type.dart';
 import '../../../providers/lyrics_provider.dart';
 import '../../../utils/interlude_indicator_helper.dart';
 import '../../lyric_line.dart';
@@ -925,6 +926,7 @@ class _LyricsInfoLine extends StatelessWidget {
   const _LyricsInfoLine({required this.provider});
 
   static final _cachedSuffix = RegExp(r'\s+\(cached\)$');
+  static const _richifiedMarker = '✨ Richified';
 
   static Future<void> _open(String url) async {
     final uri = Uri.tryParse(url);
@@ -938,6 +940,14 @@ class _LyricsInfoLine extends StatelessWidget {
 
   static bool _present(String? value) =>
       value != null && value.trim().isNotEmpty;
+
+  /// Strips the cache suffix and the Richify marker from a source label.
+  static ({String label, bool richified}) _cleanLabel(String raw) {
+    var label = raw.trim().replaceAll(_cachedSuffix, '');
+    final richified = label.contains(_richifiedMarker);
+    if (richified) label = label.replaceAll(_richifiedMarker, '').trim();
+    return (label: label, richified: richified);
+  }
 
   Widget _text(String text, TextStyle style) => Text(text, style: style);
 
@@ -959,6 +969,41 @@ class _LyricsInfoLine extends StatelessWidget {
     );
   }
 
+  /// `lead [Provider] [Source] - submitted by [a], [b]`. Each bracketed
+  /// item is a link when it has a URL; missing pieces are left out.
+  Widget _creditRow({
+    required String lead,
+    required String name,
+    required String? website,
+    required String? sourceUrl,
+    required List<LyricsCredit> credits,
+    required TextStyle style,
+    String? trailing,
+  }) {
+    final info = t.lyrics.info;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _text('$lead ', style),
+        _present(website) ? _link(name, website!, style) : _text(name, style),
+        if (_present(sourceUrl)) ...[
+          _text(' ', style),
+          _link(info.sourceLink, sourceUrl!, style),
+        ],
+        if (credits.isNotEmpty) ...[
+          _text(' - ${info.submittedBy} ', style),
+          for (var i = 0; i < credits.length; i++) ...[
+            if (i > 0) _text(info.creditSeparator, style),
+            _present(credits[i].url)
+                ? _link(credits[i].name, credits[i].url!, style)
+                : _text(credits[i].name, style),
+          ],
+        ],
+        if (trailing != null) _text(' $trailing', style),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = provider.lyricsResult;
@@ -972,33 +1017,24 @@ class _LyricsInfoLine extends StatelessWidget {
     );
     final rows = <Widget>[];
 
-    // A provider that requires a linked credit (Unison) sets sourceUrl. Its
-    // credit reads "Lyrics from <source> · submitted by <contributor>", with
-    // both parts linked; other providers keep the plain label rows.
-    final hasLinkedCredit = _present(result.sourceUrl);
-    if (hasLinkedCredit && result.source.isNotEmpty) {
-      final sourceName = result.source.replaceAll(_cachedSuffix, '');
-      final contributor = result.contributor;
+    if (result.source.isNotEmpty) {
+      final cleaned = _cleanLabel(result.source);
+      var type = result.sourceProvider;
+      if (type == null || type == LyricProviderType.cache) {
+        type = lyricProviderTypeFromSource(cleaned.label) ?? type;
+      }
+      final known = type != null && type != LyricProviderType.cache;
       rows.add(
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _link(info.lyricsFrom(value: sourceName), result.sourceUrl!, style),
-            if (_present(contributor)) ...[
-              _text(' · ', style),
-              _present(result.contributorUrl)
-                  ? _link(
-                      info.submittedBy(value: contributor!),
-                      result.contributorUrl!,
-                      style,
-                    )
-                  : _text(info.submittedBy(value: contributor!), style),
-            ],
-          ],
+        _creditRow(
+          lead: info.lyricsFrom,
+          name: known ? type.localizedName(t) : cleaned.label,
+          website: known ? type.websiteUrl : null,
+          sourceUrl: result.sourceUrl,
+          credits: result.effectiveContributors,
+          style: style,
+          trailing: cleaned.richified ? info.richified : null,
         ),
       );
-    } else if (result.source.isNotEmpty) {
-      rows.add(_text(info.source(value: result.source), style));
     }
     if (_present(result.writtenBy)) {
       rows.add(_text(info.writtenBy(value: result.writtenBy!), style));
@@ -1006,32 +1042,23 @@ class _LyricsInfoLine extends StatelessWidget {
     if (_present(result.composer)) {
       rows.add(_text(info.composer(value: result.composer!), style));
     }
-    if (!hasLinkedCredit && _present(result.contributor)) {
-      final label = info.contributor(value: result.contributor!);
-      rows.add(
-        _present(result.contributorUrl)
-            ? _link(label, result.contributorUrl!, style)
-            : _text(label, style),
-      );
-    }
     if (_present(result.copyright)) {
       rows.add(_text(info.copyright(value: result.copyright!), style));
     }
-    if (transResult != null && _present(transResult.translationProvider)) {
+    if (transResult != null &&
+        transResult.translation &&
+        !transResult.isFailure &&
+        _present(transResult.translationProvider)) {
+      final cleaned = _cleanLabel(transResult.translationProvider!);
+      final type = lyricProviderTypeFromSource(cleaned.label);
       rows.add(
-        _text(
-          info.translationProvider(value: transResult.translationProvider!),
-          style,
-        ),
-      );
-    }
-    if (transResult != null && _present(transResult.translationContributor)) {
-      rows.add(
-        _text(
-          info.translationContributor(
-            value: transResult.translationContributor!,
-          ),
-          style,
+        _creditRow(
+          lead: info.translationFrom,
+          name: type?.localizedName(t) ?? cleaned.label,
+          website: type?.websiteUrl,
+          sourceUrl: transResult.translationSourceUrl,
+          credits: transResult.effectiveTranslationContributors,
+          style: style,
         ),
       );
     }
@@ -1046,6 +1073,7 @@ class _LyricsInfoLine extends StatelessWidget {
         right: _unsyncedLineHorizontalPadding,
       ),
       child: Column(
+        key: const ValueKey('lyricsInfoLine'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (final row in rows)

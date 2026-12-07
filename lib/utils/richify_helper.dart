@@ -1,6 +1,7 @@
 import 'package:string_similarity/string_similarity.dart';
 
 import '../models/lyric_model.dart';
+import '../models/lyric_provider_type.dart';
 import 'app_logger.dart';
 
 /// Merges word-level timing (inlineParts) from a rich-synced source into a
@@ -36,13 +37,13 @@ class RichifyHelper {
   /// a text-based fallback match.
   /// Whether [result] may take part in Richify, as target or source.
   ///
-  /// A result with a linked credit (Unison sets [LyricsResult.sourceUrl])
-  /// must keep its credit attached to exactly the timing that provider
-  /// published. Richify would either relabel it while keeping its links, or
+  /// A Unison result must keep its linked credit attached to exactly the
+  /// timing that provider published (its terms require it). Richify would either relabel it while keeping its links, or
   /// move its word timing under another provider's name, so it is excluded.
   static bool isEligible(LyricsResult result) {
-    final url = result.sourceUrl;
-    return url == null || url.trim().isEmpty;
+    final provider =
+        result.sourceProvider ?? lyricProviderTypeFromSource(result.source);
+    return provider != LyricProviderType.unison;
   }
 
   static LyricsResult apply({

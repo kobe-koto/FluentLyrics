@@ -347,15 +347,15 @@
     "startPlaying": "请开始播放音乐",
     "pureMusic": "纯音乐 / 器乐",
     "info": {
-      "source": "来源：{{value}}",
       "writtenBy": "作词：{{value}}",
       "composer": "作曲：{{value}}",
-      "contributor": "贡献者：{{value}}",
       "copyright": "版权：{{value}}",
-      "translationProvider": "翻译来源：{{value}}",
-      "translationContributor": "翻译贡献者：{{value}}",
-      "lyricsFrom": "歌词来自 {{value}}",
-      "submittedBy": "由 {{value}} 提交"
+      "lyricsFrom": "歌词来自",
+      "translationFrom": "翻译来自",
+      "sourceLink": "来源",
+      "submittedBy": "提交者",
+      "creditSeparator": "、",
+      "richified": "✨ Richified"
     }
   },
   "permission": {

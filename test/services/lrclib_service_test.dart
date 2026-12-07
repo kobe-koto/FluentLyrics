@@ -28,6 +28,9 @@ void main() {
 
     expect(result.lyrics, hasLength(2));
     expect(result.isSynced, isFalse);
+    // LRCLIB has no verified per-lyric page, so no source link is invented.
+    expect(result.sourceUrl, isNull);
+    expect(result.effectiveContributors, isEmpty);
   });
 
   test('synced lyrics are returned as synced', () async {

@@ -84,6 +84,53 @@ class MusixmatchService {
     return LyricsResult.empty();
   }
 
+  /// Public song page from a track's `track_share_url`, without the
+  /// `utm_*` tracking parameters the API appends.
+  static String? trackPageUrl(Object? shareUrl) {
+    final raw = shareUrl?.toString().trim();
+    if (raw == null || raw.isEmpty) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !uri.hasScheme) return null;
+    // Rebuilt component by component: `replace` cannot represent "query
+    // removed".
+    final kept = {
+      for (final entry in uri.queryParameters.entries)
+        if (!entry.key.startsWith('utm_')) entry.key: entry.value,
+    };
+    final query = kept.entries
+        .map(
+          (e) =>
+              '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}',
+        )
+        .join('&');
+    return Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      query: query.isEmpty ? null : query,
+      fragment: uri.hasFragment ? uri.fragment : null,
+    ).toString();
+  }
+
+  /// Distinct translation authors (`translation.user.user_name`) in list
+  /// order. Names only: profile pages are often private.
+  static List<LyricsCredit>? translationCredits(List translations) {
+    final names = <String>{};
+    for (final item in translations) {
+      final translation = item is Map ? item['translation'] : null;
+      final user = translation is Map ? translation['user'] : null;
+      if (user is! Map) continue;
+      final name = (user['user_name'] ?? user['user_name_alias'])
+          ?.toString()
+          .trim();
+      if (name != null && name.isNotEmpty) names.add(name);
+    }
+    if (names.isEmpty) return null;
+    return [for (final name in names) LyricsCredit(name: name)];
+  }
+
   Future<String?> fetchNewToken({LyricsRequestScope? scope}) async {
     final url = Uri.parse(
       '$_apiBase/token.get?user_language=en&app_id=$_appId&t=${_requestId()}',
@@ -152,6 +199,7 @@ class MusixmatchService {
         final matcherTrack = macroCalls['matcher.track.get'];
 
         String? artworkUrl;
+        String? shareUrl;
         if (matcherTrack != null &&
             matcherTrack['message'] != null &&
             matcherTrack['message']['header'] != null &&
@@ -159,6 +207,7 @@ class MusixmatchService {
             matcherTrack['message']['body'] != null &&
             matcherTrack['message']['body']['track'] != null) {
           final trackBody = matcherTrack['message']['body']['track'];
+          shareUrl = trackPageUrl(trackBody['track_share_url']);
           artworkUrl =
               [
                 trackBody['album_coverart_800x800'],
@@ -267,6 +316,7 @@ class MusixmatchService {
                 : lyrics,
             language: language,
             source: 'Musixmatch',
+            sourceUrl: shareUrl,
             writtenBy: writtenBy,
             copyright: copyright,
             isPureMusic: isPureMusic,
@@ -341,6 +391,7 @@ class MusixmatchService {
       if (track == null) return LyricsResult.empty();
 
       final trackId = track['track_id'].toString();
+      final shareUrl = trackPageUrl(track['track_share_url']);
 
       // 2. Fetch Translation
       final transUrl = _apiUri('crowd.track.translations.get', {
@@ -438,6 +489,8 @@ class MusixmatchService {
           isSynced: true,
           language: lang ?? language,
           translationProvider: 'Musixmatch',
+          translationSourceUrl: shareUrl,
+          translationContributors: translationCredits(translationsList),
         );
       }
 

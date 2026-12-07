@@ -18,6 +18,7 @@ LyricsResult? selectBetterCandidate(
       copyright: candidate.copyright,
       sourceUrl: candidate.sourceUrl,
       contributorUrl: candidate.contributorUrl,
+      contributors: candidate.contributors,
       isPureMusic: candidate.isPureMusic,
       artworkUrls: candidate.artworkUrls,
     );
@@ -55,6 +56,7 @@ LyricsResult? selectBetterCandidate(
     copyright: candidate.copyright,
     sourceUrl: candidate.sourceUrl,
     contributorUrl: candidate.contributorUrl,
+    contributors: candidate.contributors,
     isPureMusic: candidate.isPureMusic,
     artworkUrls: candidate.artworkUrls,
   );

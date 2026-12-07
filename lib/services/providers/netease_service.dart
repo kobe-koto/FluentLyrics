@@ -119,6 +119,27 @@ class NeteaseService {
     }
   }
 
+  /// Public song page for [songId].
+  static String songPageUrl(String songId) =>
+      'https://music.163.com/#/song?id=${Uri.encodeComponent(songId)}';
+
+  /// Credit for a `lyricUser` / `transUser` payload: nickname, linked to the
+  /// user's home page when `userid` is present.
+  static List<LyricsCredit>? userCredits(Object? user) {
+    if (user is! Map) return null;
+    final name = user['nickname']?.toString().trim();
+    if (name == null || name.isEmpty) return null;
+    final id = user['userid']?.toString().trim();
+    return [
+      LyricsCredit(
+        name: name,
+        url: id == null || id.isEmpty || id == '0'
+            ? null
+            : 'https://music.163.com/#/user/home?id=${Uri.encodeComponent(id)}',
+      ),
+    ];
+  }
+
   static const Map<String, String> _headers = {
     'Referer': 'https://music.163.com/',
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
@@ -291,6 +312,9 @@ class NeteaseService {
       final String? lyricContributor = lyricData['lyricUser']?['nickname'];
       final String? translationContributor =
           lyricData['transUser']?['nickname'];
+      final songUrl = songPageUrl(songId);
+      final lyricCredits = userCredits(lyricData['lyricUser']);
+      final translationCredits = userCredits(lyricData['transUser']);
 
       if ((syncedLRC != null && syncedLRC.isNotEmpty) ||
           (richSyncedYRC != null && richSyncedYRC.isNotEmpty) ||
@@ -350,6 +374,8 @@ class NeteaseService {
                 translation: true,
                 translationProvider: 'Netease Music',
                 translationContributor: translationContributor,
+                translationSourceUrl: songUrl,
+                translationContributors: translationCredits,
               ),
             );
           }
@@ -361,6 +387,8 @@ class NeteaseService {
           reading: LyricsReadingHelper.fromNeteasePayload(lyricData),
           isPureMusic: isPureMusic,
           contributor: lyricContributor,
+          sourceUrl: songUrl,
+          contributors: lyricCredits,
           metadata: trimmedMetadata,
         );
       }

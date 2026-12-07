@@ -1117,32 +1117,32 @@ class Translations$lyrics$info$en {
 
 	// Translations
 
-	/// en: 'Source: {{value}}'
-	String source({required Object value}) => 'Source: ${value}';
-
 	/// en: 'Written by: {{value}}'
 	String writtenBy({required Object value}) => 'Written by: ${value}';
 
 	/// en: 'Composer: {{value}}'
 	String composer({required Object value}) => 'Composer: ${value}';
 
-	/// en: 'Contributor: {{value}}'
-	String contributor({required Object value}) => 'Contributor: ${value}';
-
 	/// en: 'Copyright: {{value}}'
 	String copyright({required Object value}) => 'Copyright: ${value}';
 
-	/// en: 'Translation Provider: {{value}}'
-	String translationProvider({required Object value}) => 'Translation Provider: ${value}';
+	/// en: 'Lyrics from'
+	String get lyricsFrom => 'Lyrics from';
 
-	/// en: 'Translation Contributor: {{value}}'
-	String translationContributor({required Object value}) => 'Translation Contributor: ${value}';
+	/// en: 'Translation from'
+	String get translationFrom => 'Translation from';
 
-	/// en: 'Lyrics from {{value}}'
-	String lyricsFrom({required Object value}) => 'Lyrics from ${value}';
+	/// en: 'Source'
+	String get sourceLink => 'Source';
 
-	/// en: 'submitted by {{value}}'
-	String submittedBy({required Object value}) => 'submitted by ${value}';
+	/// en: 'submitted by'
+	String get submittedBy => 'submitted by';
+
+	/// en: ', '
+	String get creditSeparator => ', ';
+
+	/// en: '✨ Richified'
+	String get richified => '✨ Richified';
 }
 
 // Path: settings.destinations.priority

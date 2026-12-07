@@ -347,15 +347,15 @@
     "startPlaying": "Start playing music",
     "pureMusic": "Pure Music / Instrumental",
     "info": {
-      "source": "Source: {{value}}",
       "writtenBy": "Written by: {{value}}",
       "composer": "Composer: {{value}}",
-      "contributor": "Contributor: {{value}}",
       "copyright": "Copyright: {{value}}",
-      "translationProvider": "Translation Provider: {{value}}",
-      "translationContributor": "Translation Contributor: {{value}}",
-      "lyricsFrom": "Lyrics from {{value}}",
-      "submittedBy": "submitted by {{value}}"
+      "lyricsFrom": "Lyrics from",
+      "translationFrom": "Translation from",
+      "sourceLink": "Source",
+      "submittedBy": "submitted by",
+      "creditSeparator": ", ",
+      "richified": "✨ Richified"
     }
   },
   "permission": {

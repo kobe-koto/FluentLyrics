@@ -73,6 +73,45 @@ void _expectAttribution(LyricsResult result) {
   expect(result.lyrics.last.backgroundParts, isNull);
 }
 
+const _curator = 'https://unison.betterlyrics.org/curator/abc123';
+
+const _credits = [
+  LyricsCredit(name: 'boidu', url: _curator),
+  LyricsCredit(name: 'second'),
+];
+
+LyricsResult _neteaseTranslation() => LyricsResult(
+  lyrics: const [],
+  source: 'Netease Music',
+  translation: true,
+  language: 'zh_CN',
+  translationProvider: 'Netease Music',
+  translationContributor: 'Vanilla_haruka',
+  translationSourceUrl: 'https://music.163.com/#/song?id=536622304',
+  translationContributors: const [
+    LyricsCredit(
+      name: 'Vanilla_haruka',
+      url: 'https://music.163.com/#/user/home?id=93746501',
+    ),
+  ],
+  rawTranslation: const [
+    {'original': 'a', 'translated': 'b'},
+  ],
+);
+
+void _expectTranslationCredit(LyricsResult result) {
+  expect(
+    result.translationSourceUrl,
+    'https://music.163.com/#/song?id=536622304',
+  );
+  expect(result.effectiveTranslationContributors, const [
+    LyricsCredit(
+      name: 'Vanilla_haruka',
+      url: 'https://music.163.com/#/user/home?id=93746501',
+    ),
+  ]);
+}
+
 /// Host libisar shipped by isar_community_flutter_libs, when this platform
 /// has one there.
 Future<String?> _hostIsarLibrary() async {
@@ -117,6 +156,111 @@ void main() {
     _expectAttribution(LyricsResult.fromJson(result.toJson()));
   });
 
+  test('contributor lists survive JSON, copyWith and LyricCache', () {
+    final result = _unisonResult().copyWith(contributors: _credits);
+    expect(result.copyWith(source: 'x').contributors, _credits);
+    expect(LyricsResult.fromJson(result.toJson()).contributors, _credits);
+    expect(
+      LyricCache.fromLyricsResult('id', result).toLyricsResult().contributors,
+      _credits,
+    );
+    expect(result.effectiveContributors, _credits);
+  });
+
+  test('legacy contributor fields fall back to a single credit', () {
+    final legacy = LyricsResult.fromJson({
+      'lyrics': [],
+      'source': 'Unison',
+      'contributor': 'boidu',
+      'contributorUrl': _curator,
+    });
+    expect(legacy.contributors, isNull);
+    expect(legacy.effectiveContributors, const [
+      LyricsCredit(name: 'boidu', url: _curator),
+    ]);
+    final llm = LyricsResult.fromJson({
+      'lyrics': [],
+      'source': 'LLM Translation',
+      'translation': true,
+      'translationProvider': 'LLM Translation',
+      'translationContributor': 'gpt-x',
+    });
+    expect(llm.effectiveTranslationContributors, const [
+      LyricsCredit(name: 'gpt-x'),
+    ]);
+    expect(
+      LyricsResult(lyrics: const [], source: 'LRCLIB').effectiveContributors,
+      isEmpty,
+    );
+    final blanks = LyricsResult(
+      lyrics: const [],
+      source: 'x',
+      contributor: 'legacy',
+      contributors: const [LyricsCredit(name: '  ')],
+    );
+    expect(blanks.effectiveContributors, const [LyricsCredit(name: 'legacy')]);
+  });
+
+  test('translation credit survives JSON and TranslationCache', () {
+    final result = _neteaseTranslation();
+    _expectTranslationCredit(LyricsResult.fromJson(result.toJson()));
+    _expectTranslationCredit(
+      TranslationCache.fromLyricsResult('t', result).toLyricsResult(),
+    );
+    _expectTranslationCredit(
+      result.copyWith(translationProvider: 'Netease Music (cached)'),
+    );
+  });
+
+  test('a contributor-less translation stays uncredited after caching', () {
+    final bundled = LyricsResult(
+      lyrics: const [],
+      source: 'QQ Music',
+      translation: true,
+      translationProvider: 'QQ Music',
+      translationSourceUrl: 'https://y.qq.com/n/ryqq/songDetail/x',
+    );
+    final emptyList = LyricsResult(
+      lyrics: const [],
+      source: 'Musixmatch',
+      translation: true,
+      translationProvider: 'Musixmatch',
+      translationContributors: const [],
+    );
+    for (final result in [bundled, emptyList]) {
+      expect(result.effectiveTranslationContributors, isEmpty);
+      final cached = TranslationCache.fromLyricsResult('t', result);
+      expect(cached.translationContributor, isNull);
+      expect(cached.toLyricsResult().effectiveTranslationContributors, isEmpty);
+    }
+    // Rows written before the fix carry the 'unknown' sentinel.
+    final legacy = TranslationCache.fromLyricsResult('t', bundled)
+      ..translationContributor = 'unknown';
+    expect(legacy.toLyricsResult().effectiveTranslationContributors, isEmpty);
+  });
+
+  test('a legacy LLM contributor note credits only the model', () {
+    final legacy = LyricsResult.fromJson({
+      'lyrics': [],
+      'source': 'LLM Translation',
+      'translation': true,
+      'translationProvider': 'LLM Translation',
+      'translationContributor': 'Model gpt-4o, Request Elapsed 3.2s',
+    });
+    expect(legacy.effectiveTranslationContributors, const [
+      LyricsCredit(name: 'gpt-4o'),
+    ]);
+    final blankModel = LyricsResult(
+      lyrics: const [],
+      source: 'LLM Translation',
+      translation: true,
+      translationProvider: 'LLM Translation',
+      translationContributor: 'Model , Request Elapsed 1.0s',
+      translationContributors: const [LyricsCredit(name: '')],
+    );
+    expect(blankModel.effectiveTranslationContributors, isEmpty);
+  });
+
   test('attribution links survive the LyricCache conversion', () {
     final cache = LyricCache.fromLyricsResult('id', _unisonResult());
     expect(cache.sourceUrl, isNotNull);
@@ -133,7 +277,7 @@ void main() {
     await Isar.initializeIsarCore(libraries: {Abi.current(): library});
     final dir = await Directory.systemTemp.createTemp('lyric_cache_test');
     final isar = await Isar.open(
-      [LyricCacheSchema],
+      [LyricCacheSchema, TranslationCacheSchema],
       directory: dir.path,
       name: 'lyric_cache_test',
     );
@@ -142,6 +286,15 @@ void main() {
         await isar.lyricCaches.put(
           LyricCache.fromLyricsResult('unison-id', _unisonResult()),
         );
+        await isar.lyricCaches.put(
+          LyricCache.fromLyricsResult(
+            'list-id',
+            _unisonResult().copyWith(contributors: _credits),
+          ),
+        );
+        await isar.translationCaches.put(
+          TranslationCache.fromLyricsResult('trans-id', _neteaseTranslation()),
+        );
       });
       final stored = await isar.lyricCaches
           .filter()
@@ -149,6 +302,21 @@ void main() {
           .findFirst();
       expect(stored, isNotNull);
       _expectAttribution(stored!.toLyricsResult());
+      // A row written without the list still loads via the legacy pair.
+      expect(stored.contributors, isNull);
+      expect(stored.toLyricsResult().effectiveContributors, const [
+        LyricsCredit(name: 'boidu', url: _curator),
+      ]);
+      final listed = await isar.lyricCaches
+          .filter()
+          .cacheIdEqualTo('list-id')
+          .findFirst();
+      expect(listed!.toLyricsResult().contributors, _credits);
+      final trans = await isar.translationCaches
+          .filter()
+          .cacheIdEqualTo('trans-id')
+          .findFirst();
+      _expectTranslationCredit(trans!.toLyricsResult());
     } finally {
       await isar.close(deleteFromDisk: true);
       await dir.delete(recursive: true);

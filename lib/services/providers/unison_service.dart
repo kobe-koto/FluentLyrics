@@ -122,6 +122,10 @@ class UnisonService {
           ? submitter['keyId']?.toString().trim()
           : null;
       final videoId = data['videoId']?.toString().trim();
+      final hasContributor = contributor != null && contributor.isNotEmpty;
+      final curatorUrl = !hasContributor || keyId == null || keyId.isEmpty
+          ? null
+          : 'https://$_host/curator/${Uri.encodeComponent(keyId)}';
       final language = data['language']?.toString().trim();
 
       return LyricsResult(
@@ -137,13 +141,10 @@ class UnisonService {
         sourceUrl: videoId == null || videoId.isEmpty
             ? siteUrl
             : 'https://$_host/song/${Uri.encodeComponent(videoId)}',
-        contributorUrl:
-            keyId == null ||
-                keyId.isEmpty ||
-                contributor == null ||
-                contributor.isEmpty
-            ? null
-            : 'https://$_host/curator/${Uri.encodeComponent(keyId)}',
+        contributorUrl: curatorUrl,
+        contributors: hasContributor
+            ? [LyricsCredit(name: contributor, url: curatorUrl)]
+            : null,
       );
     } catch (e) {
       AppLogger.debug('[Unison] Error fetching lyrics: $e');

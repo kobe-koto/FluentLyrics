@@ -38,42 +38,49 @@ const LyricCacheSchema = CollectionSchema(
       name: r'contributorUrl',
       type: IsarType.string,
     ),
-    r'copyright': PropertySchema(
+    r'contributors': PropertySchema(
       id: 5,
+      name: r'contributors',
+      type: IsarType.objectList,
+
+      target: r'CreditItem',
+    ),
+    r'copyright': PropertySchema(
+      id: 6,
       name: r'copyright',
       type: IsarType.string,
     ),
     r'isPureMusic': PropertySchema(
-      id: 6,
+      id: 7,
       name: r'isPureMusic',
       type: IsarType.bool,
     ),
     r'isRichSync': PropertySchema(
-      id: 7,
+      id: 8,
       name: r'isRichSync',
       type: IsarType.bool,
     ),
-    r'isSynced': PropertySchema(id: 8, name: r'isSynced', type: IsarType.bool),
+    r'isSynced': PropertySchema(id: 9, name: r'isSynced', type: IsarType.bool),
     r'lyrics': PropertySchema(
-      id: 9,
+      id: 10,
       name: r'lyrics',
       type: IsarType.objectList,
 
       target: r'LyricItem',
     ),
-    r'source': PropertySchema(id: 10, name: r'source', type: IsarType.string),
+    r'source': PropertySchema(id: 11, name: r'source', type: IsarType.string),
     r'sourceProvider': PropertySchema(
-      id: 11,
+      id: 12,
       name: r'sourceProvider',
       type: IsarType.string,
     ),
     r'sourceUrl': PropertySchema(
-      id: 12,
+      id: 13,
       name: r'sourceUrl',
       type: IsarType.string,
     ),
     r'writtenBy': PropertySchema(
-      id: 13,
+      id: 14,
       name: r'writtenBy',
       type: IsarType.string,
     ),
@@ -101,6 +108,7 @@ const LyricCacheSchema = CollectionSchema(
   },
   links: {},
   embeddedSchemas: {
+    r'CreditItem': CreditItemSchema,
     r'LyricItem': LyricItemSchema,
     r'LyricItemInlinePart': LyricItemInlinePartSchema,
   },
@@ -146,6 +154,23 @@ int _lyricCacheEstimateSize(
     final value = object.contributorUrl;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
+    final list = object.contributors;
+    if (list != null) {
+      bytesCount += 3 + list.length * 3;
+      {
+        final offsets = allOffsets[CreditItem]!;
+        for (var i = 0; i < list.length; i++) {
+          final value = list[i];
+          bytesCount += CreditItemSchema.estimateSize(
+            value,
+            offsets,
+            allOffsets,
+          );
+        }
+      }
     }
   }
   {
@@ -195,20 +220,26 @@ void _lyricCacheSerialize(
   writer.writeString(offsets[2], object.composer);
   writer.writeString(offsets[3], object.contributor);
   writer.writeString(offsets[4], object.contributorUrl);
-  writer.writeString(offsets[5], object.copyright);
-  writer.writeBool(offsets[6], object.isPureMusic);
-  writer.writeBool(offsets[7], object.isRichSync);
-  writer.writeBool(offsets[8], object.isSynced);
+  writer.writeObjectList<CreditItem>(
+    offsets[5],
+    allOffsets,
+    CreditItemSchema.serialize,
+    object.contributors,
+  );
+  writer.writeString(offsets[6], object.copyright);
+  writer.writeBool(offsets[7], object.isPureMusic);
+  writer.writeBool(offsets[8], object.isRichSync);
+  writer.writeBool(offsets[9], object.isSynced);
   writer.writeObjectList<LyricItem>(
-    offsets[9],
+    offsets[10],
     allOffsets,
     LyricItemSchema.serialize,
     object.lyrics,
   );
-  writer.writeString(offsets[10], object.source);
-  writer.writeString(offsets[11], object.sourceProvider);
-  writer.writeString(offsets[12], object.sourceUrl);
-  writer.writeString(offsets[13], object.writtenBy);
+  writer.writeString(offsets[11], object.source);
+  writer.writeString(offsets[12], object.sourceProvider);
+  writer.writeString(offsets[13], object.sourceUrl);
+  writer.writeString(offsets[14], object.writtenBy);
 }
 
 LyricCache _lyricCacheDeserialize(
@@ -223,23 +254,29 @@ LyricCache _lyricCacheDeserialize(
   object.composer = reader.readStringOrNull(offsets[2]);
   object.contributor = reader.readStringOrNull(offsets[3]);
   object.contributorUrl = reader.readStringOrNull(offsets[4]);
-  object.copyright = reader.readStringOrNull(offsets[5]);
+  object.contributors = reader.readObjectList<CreditItem>(
+    offsets[5],
+    CreditItemSchema.deserialize,
+    allOffsets,
+    CreditItem(),
+  );
+  object.copyright = reader.readStringOrNull(offsets[6]);
   object.id = id;
-  object.isPureMusic = reader.readBool(offsets[6]);
-  object.isRichSync = reader.readBool(offsets[7]);
-  object.isSynced = reader.readBool(offsets[8]);
+  object.isPureMusic = reader.readBool(offsets[7]);
+  object.isRichSync = reader.readBool(offsets[8]);
+  object.isSynced = reader.readBool(offsets[9]);
   object.lyrics =
       reader.readObjectList<LyricItem>(
-        offsets[9],
+        offsets[10],
         LyricItemSchema.deserialize,
         allOffsets,
         LyricItem(),
       ) ??
       [];
-  object.source = reader.readString(offsets[10]);
-  object.sourceProvider = reader.readStringOrNull(offsets[11]);
-  object.sourceUrl = reader.readStringOrNull(offsets[12]);
-  object.writtenBy = reader.readStringOrNull(offsets[13]);
+  object.source = reader.readString(offsets[11]);
+  object.sourceProvider = reader.readStringOrNull(offsets[12]);
+  object.sourceUrl = reader.readStringOrNull(offsets[13]);
+  object.writtenBy = reader.readStringOrNull(offsets[14]);
   return object;
 }
 
@@ -261,14 +298,21 @@ P _lyricCacheDeserializeProp<P>(
     case 4:
       return (reader.readStringOrNull(offset)) as P;
     case 5:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readObjectList<CreditItem>(
+        offset,
+        CreditItemSchema.deserialize,
+        allOffsets,
+        CreditItem(),
+      )) as P;
     case 6:
-      return (reader.readBool(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 7:
       return (reader.readBool(offset)) as P;
     case 8:
       return (reader.readBool(offset)) as P;
     case 9:
+      return (reader.readBool(offset)) as P;
+    case 10:
       return (reader.readObjectList<LyricItem>(
                 offset,
                 LyricItemSchema.deserialize,
@@ -277,13 +321,13 @@ P _lyricCacheDeserializeProp<P>(
               ) ??
               [])
           as P;
-    case 10:
-      return (reader.readString(offset)) as P;
     case 11:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readString(offset)) as P;
     case 12:
       return (reader.readStringOrNull(offset)) as P;
     case 13:
+      return (reader.readStringOrNull(offset)) as P;
+    case 14:
       return (reader.readStringOrNull(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -1338,6 +1382,77 @@ extension LyricCacheQueryFilter
   }
 
   QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'contributors'),
+      );
+    });
+  }
+
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'contributors'),
+      );
+    });
+  }
+
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsLengthEqualTo(int length) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(r'contributors', length, true, length, true);
+    });
+  }
+
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(r'contributors', 0, true, 0, true);
+    });
+  }
+
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(r'contributors', 0, false, 999999, true);
+    });
+  }
+
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsLengthLessThan(int length, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(r'contributors', 0, true, length, include);
+    });
+  }
+
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsLengthGreaterThan(int length, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(r'contributors', length, include, 999999, true);
+    });
+  }
+
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsLengthBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'contributors',
+        lower,
+        includeLower,
+        upper,
+        includeUpper,
+      );
+    });
+  }
+
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
   copyrightIsNull() {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(
@@ -2281,6 +2396,13 @@ extension LyricCacheQueryFilter
 
 extension LyricCacheQueryObject
     on QueryBuilder<LyricCache, LyricCache, QFilterCondition> {
+  QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition>
+  contributorsElement(FilterQuery<CreditItem> q) {
+    return QueryBuilder.apply(this, (query) {
+      return query.object(q, r'contributors');
+    });
+  }
+
   QueryBuilder<LyricCache, LyricCache, QAfterFilterCondition> lyricsElement(
     FilterQuery<LyricItem> q,
   ) {
@@ -2747,6 +2869,13 @@ extension LyricCacheQueryProperty
     });
   }
 
+  QueryBuilder<LyricCache, List<CreditItem>?, QQueryOperations>
+  contributorsProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'contributors');
+    });
+  }
+
   QueryBuilder<LyricCache, String?, QQueryOperations> copyrightProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'copyright');
@@ -2844,14 +2973,26 @@ const TranslationCacheSchema = CollectionSchema(
       name: r'translationContributor',
       type: IsarType.string,
     ),
-    r'translationInvalidatable': PropertySchema(
+    r'translationContributors': PropertySchema(
       id: 7,
+      name: r'translationContributors',
+      type: IsarType.objectList,
+
+      target: r'CreditItem',
+    ),
+    r'translationInvalidatable': PropertySchema(
+      id: 8,
       name: r'translationInvalidatable',
       type: IsarType.bool,
     ),
     r'translationProvider': PropertySchema(
-      id: 8,
+      id: 9,
       name: r'translationProvider',
+      type: IsarType.string,
+    ),
+    r'translationSourceUrl': PropertySchema(
+      id: 10,
+      name: r'translationSourceUrl',
       type: IsarType.string,
     ),
   },
@@ -2878,6 +3019,7 @@ const TranslationCacheSchema = CollectionSchema(
   },
   links: {},
   embeddedSchemas: {
+    r'CreditItem': CreditItemSchema,
     r'TranslationItem': TranslationItemSchema,
     r'RawTranslationPair': RawTranslationPairSchema,
   },
@@ -2938,7 +3080,30 @@ int _translationCacheEstimateSize(
       bytesCount += 3 + value.length * 3;
     }
   }
+  {
+    final list = object.translationContributors;
+    if (list != null) {
+      bytesCount += 3 + list.length * 3;
+      {
+        final offsets = allOffsets[CreditItem]!;
+        for (var i = 0; i < list.length; i++) {
+          final value = list[i];
+          bytesCount += CreditItemSchema.estimateSize(
+            value,
+            offsets,
+            allOffsets,
+          );
+        }
+      }
+    }
+  }
   bytesCount += 3 + object.translationProvider.length * 3;
+  {
+    final value = object.translationSourceUrl;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
   return bytesCount;
 }
 
@@ -2965,8 +3130,15 @@ void _translationCacheSerialize(
   writer.writeString(offsets[4], object.source);
   writer.writeString(offsets[5], object.sourceProvider);
   writer.writeString(offsets[6], object.translationContributor);
-  writer.writeBool(offsets[7], object.translationInvalidatable);
-  writer.writeString(offsets[8], object.translationProvider);
+  writer.writeObjectList<CreditItem>(
+    offsets[7],
+    allOffsets,
+    CreditItemSchema.serialize,
+    object.translationContributors,
+  );
+  writer.writeBool(offsets[8], object.translationInvalidatable);
+  writer.writeString(offsets[9], object.translationProvider);
+  writer.writeString(offsets[10], object.translationSourceUrl);
 }
 
 TranslationCache _translationCacheDeserialize(
@@ -2996,8 +3168,15 @@ TranslationCache _translationCacheDeserialize(
   object.source = reader.readString(offsets[4]);
   object.sourceProvider = reader.readStringOrNull(offsets[5]);
   object.translationContributor = reader.readStringOrNull(offsets[6]);
-  object.translationInvalidatable = reader.readBool(offsets[7]);
-  object.translationProvider = reader.readString(offsets[8]);
+  object.translationContributors = reader.readObjectList<CreditItem>(
+    offsets[7],
+    CreditItemSchema.deserialize,
+    allOffsets,
+    CreditItem(),
+  );
+  object.translationInvalidatable = reader.readBool(offsets[8]);
+  object.translationProvider = reader.readString(offsets[9]);
+  object.translationSourceUrl = reader.readStringOrNull(offsets[10]);
   return object;
 }
 
@@ -3035,9 +3214,18 @@ P _translationCacheDeserializeProp<P>(
     case 6:
       return (reader.readStringOrNull(offset)) as P;
     case 7:
-      return (reader.readBool(offset)) as P;
+      return (reader.readObjectList<CreditItem>(
+        offset,
+        CreditItemSchema.deserialize,
+        allOffsets,
+        CreditItem(),
+      )) as P;
     case 8:
+      return (reader.readBool(offset)) as P;
+    case 9:
       return (reader.readString(offset)) as P;
+    case 10:
+      return (reader.readStringOrNull(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
   }
@@ -4173,6 +4361,101 @@ extension TranslationCacheQueryFilter
   }
 
   QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'translationContributors'),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'translationContributors'),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsLengthEqualTo(int length) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'translationContributors',
+        length,
+        true,
+        length,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(r'translationContributors', 0, true, 0, true);
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'translationContributors',
+        0,
+        false,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsLengthLessThan(int length, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'translationContributors',
+        0,
+        true,
+        length,
+        include,
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsLengthGreaterThan(int length, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'translationContributors',
+        length,
+        include,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsLengthBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'translationContributors',
+        lower,
+        includeLower,
+        upper,
+        includeUpper,
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
   translationInvalidatableEqualTo(bool value) {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(
@@ -4327,6 +4610,168 @@ extension TranslationCacheQueryFilter
       );
     });
   }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'translationSourceUrl'),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'translationSourceUrl'),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlEqualTo(String? value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(
+          property: r'translationSourceUrl',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'translationSourceUrl',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'translationSourceUrl',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'translationSourceUrl',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlStartsWith(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.startsWith(
+          property: r'translationSourceUrl',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlEndsWith(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.endsWith(
+          property: r'translationSourceUrl',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.contains(
+          property: r'translationSourceUrl',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.matches(
+          property: r'translationSourceUrl',
+          wildcard: pattern,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'translationSourceUrl', value: ''),
+      );
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationSourceUrlIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          property: r'translationSourceUrl',
+          value: '',
+        ),
+      );
+    });
+  }
 }
 
 extension TranslationCacheQueryObject
@@ -4342,6 +4787,13 @@ extension TranslationCacheQueryObject
   rawTranslationElement(FilterQuery<RawTranslationPair> q) {
     return QueryBuilder.apply(this, (query) {
       return query.object(q, r'rawTranslation');
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterFilterCondition>
+  translationContributorsElement(FilterQuery<CreditItem> q) {
+    return QueryBuilder.apply(this, (query) {
+      return query.object(q, r'translationContributors');
     });
   }
 }
@@ -4446,6 +4898,20 @@ extension TranslationCacheQuerySortBy
   sortByTranslationProviderDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'translationProvider', Sort.desc);
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterSortBy>
+  sortByTranslationSourceUrl() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'translationSourceUrl', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterSortBy>
+  sortByTranslationSourceUrlDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'translationSourceUrl', Sort.desc);
     });
   }
 }
@@ -4562,6 +5028,20 @@ extension TranslationCacheQuerySortThenBy
       return query.addSortBy(r'translationProvider', Sort.desc);
     });
   }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterSortBy>
+  thenByTranslationSourceUrl() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'translationSourceUrl', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TranslationCache, TranslationCache, QAfterSortBy>
+  thenByTranslationSourceUrlDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'translationSourceUrl', Sort.desc);
+    });
+  }
 }
 
 extension TranslationCacheQueryWhereDistinct
@@ -4624,6 +5104,16 @@ extension TranslationCacheQueryWhereDistinct
       );
     });
   }
+
+  QueryBuilder<TranslationCache, TranslationCache, QDistinct>
+  distinctByTranslationSourceUrl({bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(
+        r'translationSourceUrl',
+        caseSensitive: caseSensitive,
+      );
+    });
+  }
 }
 
 extension TranslationCacheQueryProperty
@@ -4680,6 +5170,13 @@ extension TranslationCacheQueryProperty
     });
   }
 
+  QueryBuilder<TranslationCache, List<CreditItem>?, QQueryOperations>
+  translationContributorsProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'translationContributors');
+    });
+  }
+
   QueryBuilder<TranslationCache, bool, QQueryOperations>
   translationInvalidatableProperty() {
     return QueryBuilder.apply(this, (query) {
@@ -4691,6 +5188,13 @@ extension TranslationCacheQueryProperty
   translationProviderProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'translationProvider');
+    });
+  }
+
+  QueryBuilder<TranslationCache, String?, QQueryOperations>
+  translationSourceUrlProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'translationSourceUrl');
     });
   }
 }
@@ -8012,6 +8516,391 @@ extension ReadingCandidateCacheQueryProperty
 // **************************************************************************
 // IsarEmbeddedGenerator
 // **************************************************************************
+
+// coverage:ignore-file
+// ignore_for_file: duplicate_ignore, non_constant_identifier_names, constant_identifier_names, invalid_use_of_protected_member, unnecessary_cast, prefer_const_constructors, lines_longer_than_80_chars, require_trailing_commas, inference_failure_on_function_invocation, unnecessary_parenthesis, unnecessary_raw_strings, unnecessary_null_checks, join_return_with_assignment, prefer_final_locals, avoid_js_rounded_ints, avoid_positional_boolean_parameters, always_specify_types, experimental_member_use
+
+const CreditItemSchema = Schema(
+  name: r'CreditItem',
+  id: 2241761992914174049,
+  properties: {
+    r'name': PropertySchema(id: 0, name: r'name', type: IsarType.string),
+    r'url': PropertySchema(id: 1, name: r'url', type: IsarType.string),
+  },
+
+  estimateSize: _creditItemEstimateSize,
+  serialize: _creditItemSerialize,
+  deserialize: _creditItemDeserialize,
+  deserializeProp: _creditItemDeserializeProp,
+);
+
+int _creditItemEstimateSize(
+  CreditItem object,
+  List<int> offsets,
+  Map<Type, List<int>> allOffsets,
+) {
+  var bytesCount = offsets.last;
+  bytesCount += 3 + object.name.length * 3;
+  {
+    final value = object.url;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  return bytesCount;
+}
+
+void _creditItemSerialize(
+  CreditItem object,
+  IsarWriter writer,
+  List<int> offsets,
+  Map<Type, List<int>> allOffsets,
+) {
+  writer.writeString(offsets[0], object.name);
+  writer.writeString(offsets[1], object.url);
+}
+
+CreditItem _creditItemDeserialize(
+  Id id,
+  IsarReader reader,
+  List<int> offsets,
+  Map<Type, List<int>> allOffsets,
+) {
+  final object = CreditItem();
+  object.name = reader.readString(offsets[0]);
+  object.url = reader.readStringOrNull(offsets[1]);
+  return object;
+}
+
+P _creditItemDeserializeProp<P>(
+  IsarReader reader,
+  int propertyId,
+  int offset,
+  Map<Type, List<int>> allOffsets,
+) {
+  switch (propertyId) {
+    case 0:
+      return (reader.readString(offset)) as P;
+    case 1:
+      return (reader.readStringOrNull(offset)) as P;
+    default:
+      throw IsarError('Unknown property with id $propertyId');
+  }
+}
+
+extension CreditItemQueryFilter
+    on QueryBuilder<CreditItem, CreditItem, QFilterCondition> {
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameEqualTo(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameGreaterThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameLessThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameBetween(
+    String lower,
+    String upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'name',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.startsWith(
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.endsWith(
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameContains(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.contains(
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameMatches(
+    String pattern, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.matches(
+          property: r'name',
+          wildcard: pattern,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'name', value: ''),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> nameIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(property: r'name', value: ''),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'url'),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'url'),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlEqualTo(
+    String? value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(
+          property: r'url',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'url',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'url',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'url',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.startsWith(
+          property: r'url',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.endsWith(
+          property: r'url',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlContains(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.contains(
+          property: r'url',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlMatches(
+    String pattern, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.matches(
+          property: r'url',
+          wildcard: pattern,
+          caseSensitive: caseSensitive,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'url', value: ''),
+      );
+    });
+  }
+
+  QueryBuilder<CreditItem, CreditItem, QAfterFilterCondition> urlIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(property: r'url', value: ''),
+      );
+    });
+  }
+}
+
+extension CreditItemQueryObject
+    on QueryBuilder<CreditItem, CreditItem, QFilterCondition> {}
 
 // coverage:ignore-file
 // ignore_for_file: duplicate_ignore, non_constant_identifier_names, constant_identifier_names, invalid_use_of_protected_member, unnecessary_cast, prefer_const_constructors, lines_longer_than_80_chars, require_trailing_commas, inference_failure_on_function_invocation, unnecessary_parenthesis, unnecessary_raw_strings, unnecessary_null_checks, join_return_with_assignment, prefer_final_locals, avoid_js_rounded_ints, avoid_positional_boolean_parameters, always_specify_types, experimental_member_use

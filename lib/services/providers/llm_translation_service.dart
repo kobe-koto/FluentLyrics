@@ -328,6 +328,7 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
         translationProvider: 'LLM Translation',
         translationContributor:
             'Model $model, Request Elapsed ${requestElapsed / 1000}s',
+        translationContributors: [LyricsCredit(name: model)],
       );
     } catch (e) {
       AppLogger.debug('[LLM Translation] Error: $e');

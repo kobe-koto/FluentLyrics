@@ -15,6 +15,18 @@ class KugouService {
   static const _lyricsSearchUrl = 'https://lyrics.kugou.com/search';
   static const _lyricsDownloadUrl = 'https://lyrics.kugou.com/download';
 
+  /// Web player page for a song search item, keyed by its `hash` (and
+  /// `album_id` when known). Null without a hash.
+  static String? songPageUrl(Map<String, dynamic> song) {
+    final hash = song['hash']?.toString().trim();
+    if (hash == null || hash.isEmpty) return null;
+    final albumId = song['album_id']?.toString().trim();
+    final album = albumId == null || albumId.isEmpty || albumId == '0'
+        ? ''
+        : '&album_id=${Uri.encodeComponent(albumId)}';
+    return 'https://www.kugou.com/song/#hash=${Uri.encodeComponent(hash)}$album';
+  }
+
   Future<LyricsResult> fetchLyrics({
     required String title,
     required List<String> artist,
@@ -54,7 +66,10 @@ class KugouService {
           title: title,
           artist: artist,
         );
-        if (result.lyrics.isNotEmpty) return result;
+        if (result.lyrics.isNotEmpty) {
+          final url = songPageUrl(song);
+          return url == null ? result : result.copyWith(sourceUrl: url);
+        }
       }
       return LyricsResult.empty();
     } catch (error) {

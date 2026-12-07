@@ -561,15 +561,15 @@ class Translations$lyrics$info$zh_CN extends Translations$lyrics$info$en {
 	final TranslationsZhCn _root; // ignore: unused_field
 
 	// Translations
-	@override String source({required Object value}) => '来源：${value}';
 	@override String writtenBy({required Object value}) => '作词：${value}';
 	@override String composer({required Object value}) => '作曲：${value}';
-	@override String contributor({required Object value}) => '贡献者：${value}';
 	@override String copyright({required Object value}) => '版权：${value}';
-	@override String translationProvider({required Object value}) => '翻译来源：${value}';
-	@override String translationContributor({required Object value}) => '翻译贡献者：${value}';
-	@override String lyricsFrom({required Object value}) => '歌词来自 ${value}';
-	@override String submittedBy({required Object value}) => '由 ${value} 提交';
+	@override String get lyricsFrom => '歌词来自';
+	@override String get translationFrom => '翻译来自';
+	@override String get sourceLink => '来源';
+	@override String get submittedBy => '提交者';
+	@override String get creditSeparator => '、';
+	@override String get richified => '✨ Richified';
 }
 
 // Path: settings.destinations.priority

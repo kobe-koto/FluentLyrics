@@ -2,6 +2,13 @@ import 'package:fluent_lyrics/services/providers/qqmusic_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('song page helper points at the mobile song detail page', () {
+    expect(
+      QQMusicService.songPageUrl('0039MnYb0qxYhV'),
+      'https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV',
+    );
+  });
+
   test('reads songs from the signed search response', () {
     final songs = QQMusicSearchParser.songList({
       'code': 0,

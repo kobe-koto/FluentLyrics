@@ -48,9 +48,24 @@ LyricsResult _rich({String source = 'Musixmatch', String? sourceUrl}) =>
     );
 
 void main() {
-  test('results with a linked credit are not eligible', () {
+  test('Unison results are not eligible; other linked sources are', () {
     expect(RichifyHelper.isEligible(_synced()), isTrue);
-    expect(RichifyHelper.isEligible(_synced(sourceUrl: _unisonUrl)), isFalse);
+    expect(
+      RichifyHelper.isEligible(
+        _synced(source: 'Unison', sourceUrl: _unisonUrl),
+      ),
+      isFalse,
+    );
+    // A song page link alone (Netease, QQ, ...) does not block Richify.
+    expect(
+      RichifyHelper.isEligible(
+        _synced(
+          source: 'Netease Music',
+          sourceUrl: 'https://music.163.com/#/song?id=1',
+        ),
+      ),
+      isTrue,
+    );
   });
 
   test('a Unison source does not lend its timing without its credit', () {

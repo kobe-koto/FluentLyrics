@@ -16,6 +16,7 @@ void main() {
     );
 
     expect(result.source, 'YouTube Music');
+    expect(result.sourceUrl, 'https://music.youtube.com/watch?v=video');
     expect(result.isSynced, isTrue);
     expect(result.lyrics.map((line) => line.text), ['hello', 'world']);
     expect(result.lyrics[0].startTime.inMilliseconds, 1000);
