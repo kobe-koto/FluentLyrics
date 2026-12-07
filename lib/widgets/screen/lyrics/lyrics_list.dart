@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../i18n/strings.g.dart';
 import '../../../models/lyric_model.dart';
@@ -276,8 +277,11 @@ class _LyricsListState extends State<LyricsList> {
                 final isPrerendered = (index - currentIndex).abs() == 1;
                 final isApproaching = index == provider.approachingIndex;
                 final distance = (index - currentIndex).toDouble();
+                // Background parts sweep too, so they need the resync feed
+                // even on a line whose main text has no word timing.
                 final hasRichInlineParts =
-                    lyric.inlineParts != null && lyric.inlineParts!.isNotEmpty;
+                    (lyric.inlineParts?.isNotEmpty ?? false) ||
+                    (lyric.backgroundParts?.isNotEmpty ?? false);
                 final isBlankLine = lyric.text.trim().isEmpty;
                 final showInterludeIndicator =
                     isHighlighted &&
@@ -883,6 +887,20 @@ class _UnsyncedLyricText extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(lyric.text, style: style),
+          if (lyric.hasBackground)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                lyric.backgroundText,
+                style: style.copyWith(
+                  fontSize: (fontSize * LyricBackgroundLine.fontScale)
+                      .roundToDouble(),
+                  color: Colors.white.withValues(
+                    alpha: LyricBackgroundLine.opacity,
+                  ),
+                ),
+              ),
+            ),
           if (hasTranslation)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -906,43 +924,119 @@ class _LyricsInfoLine extends StatelessWidget {
 
   const _LyricsInfoLine({required this.provider});
 
+  static final _cachedSuffix = RegExp(r'\s+\(cached\)$');
+
+  static Future<void> _open(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // Nothing to do: the credit text is still shown.
+    }
+  }
+
+  static bool _present(String? value) =>
+      value != null && value.trim().isNotEmpty;
+
+  Widget _text(String text, TextStyle style) => Text(text, style: style);
+
+  Widget _link(String text, String url, TextStyle style) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _open(url),
+        child: Text(
+          text,
+          style: style.copyWith(
+            decoration: TextDecoration.underline,
+            decorationColor: style.color,
+            decorationThickness: 1.5,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = provider.lyricsResult;
     final transResult = provider.translationResult;
     final info = t.lyrics.info;
-    final infoParts = <String>[];
-    if (result.source.isNotEmpty) {
-      infoParts.add(info.source(value: result.source));
+    final style = TextStyle(
+      color: Colors.white.withValues(alpha: 0.45),
+      fontSize: 18,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 1.5,
+    );
+    final rows = <Widget>[];
+
+    // A provider that requires a linked credit (Unison) sets sourceUrl. Its
+    // credit reads "Lyrics from <source> · submitted by <contributor>", with
+    // both parts linked; other providers keep the plain label rows.
+    final hasLinkedCredit = _present(result.sourceUrl);
+    if (hasLinkedCredit && result.source.isNotEmpty) {
+      final sourceName = result.source.replaceAll(_cachedSuffix, '');
+      final contributor = result.contributor;
+      rows.add(
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _link(info.lyricsFrom(value: sourceName), result.sourceUrl!, style),
+            if (_present(contributor)) ...[
+              _text(' · ', style),
+              _present(result.contributorUrl)
+                  ? _link(
+                      info.submittedBy(value: contributor!),
+                      result.contributorUrl!,
+                      style,
+                    )
+                  : _text(info.submittedBy(value: contributor!), style),
+            ],
+          ],
+        ),
+      );
+    } else if (result.source.isNotEmpty) {
+      rows.add(_text(info.source(value: result.source), style));
     }
-    if (result.writtenBy != null && result.writtenBy!.isNotEmpty) {
-      infoParts.add(info.writtenBy(value: result.writtenBy!));
+    if (_present(result.writtenBy)) {
+      rows.add(_text(info.writtenBy(value: result.writtenBy!), style));
     }
-    if (result.composer != null && result.composer!.isNotEmpty) {
-      infoParts.add(info.composer(value: result.composer!));
+    if (_present(result.composer)) {
+      rows.add(_text(info.composer(value: result.composer!), style));
     }
-    if (result.contributor != null && result.contributor!.isNotEmpty) {
-      infoParts.add(info.contributor(value: result.contributor!));
-    }
-    if (result.copyright != null && result.copyright!.isNotEmpty) {
-      infoParts.add(info.copyright(value: result.copyright!));
-    }
-    if (transResult != null &&
-        transResult.translationProvider != null &&
-        transResult.translationProvider!.isNotEmpty) {
-      infoParts.add(
-        info.translationProvider(value: transResult.translationProvider!),
+    if (!hasLinkedCredit && _present(result.contributor)) {
+      final label = info.contributor(value: result.contributor!);
+      rows.add(
+        _present(result.contributorUrl)
+            ? _link(label, result.contributorUrl!, style)
+            : _text(label, style),
       );
     }
-    if (transResult != null &&
-        transResult.translationContributor != null &&
-        transResult.translationContributor!.isNotEmpty) {
-      infoParts.add(
-        info.translationContributor(value: transResult.translationContributor!),
+    if (_present(result.copyright)) {
+      rows.add(_text(info.copyright(value: result.copyright!), style));
+    }
+    if (transResult != null && _present(transResult.translationProvider)) {
+      rows.add(
+        _text(
+          info.translationProvider(value: transResult.translationProvider!),
+          style,
+        ),
+      );
+    }
+    if (transResult != null && _present(transResult.translationContributor)) {
+      rows.add(
+        _text(
+          info.translationContributor(
+            value: transResult.translationContributor!,
+          ),
+          style,
+        ),
       );
     }
 
-    if (infoParts.isEmpty) return const SizedBox.shrink();
+    if (rows.isEmpty) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.only(
@@ -954,18 +1048,10 @@ class _LyricsInfoLine extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final part in infoParts)
+          for (final row in rows)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4.0),
-              child: Text(
-                part,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.45),
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.5,
-                ),
-              ),
+              child: row,
             ),
         ],
       ),

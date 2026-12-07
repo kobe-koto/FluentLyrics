@@ -126,6 +126,63 @@ void main() {
     });
   });
 
+  group('background parts (no native library)', () {
+    test('shouldSkip considers background parts', () {
+      final lyric = Lyric(
+        startTime: Duration.zero,
+        text: '中文歌词',
+        backgroundParts: [
+          LyricInlinePart(
+            startTime: Duration.zero,
+            endTime: const Duration(seconds: 1),
+            text: 'カタカナ',
+          ),
+        ],
+      );
+      expect(
+        ZhConversion.shouldSkip(
+          lyrics: [lyric],
+          ignoredLanguages: const ['ja'],
+        ),
+        isTrue,
+      );
+    });
+
+    test('convert walks background parts and keeps their timing', () {
+      final lyric = Lyric(
+        startTime: const Duration(seconds: 1),
+        endTime: const Duration(seconds: 2),
+        text: 'hello',
+        backgroundParts: [
+          LyricInlinePart(
+            startTime: const Duration(milliseconds: 1500),
+            endTime: const Duration(milliseconds: 2500),
+            text: '(软件)',
+          ),
+        ],
+      );
+      final converted = ZhConversion.convert([
+        lyric,
+      ], converter: _MapConverter({'(软件)': '(軟體)'}));
+
+      final line = converted.single;
+      expect(identical(line, lyric), isFalse);
+      expect(line.text, 'hello');
+      expect(line.backgroundText, '(軟體)');
+      expect(line.backgroundParts!.single.startTime.inMilliseconds, 1500);
+      expect(line.backgroundParts!.single.endTime.inMilliseconds, 2500);
+
+      final unchanged = [lyric.copyWith(backgroundParts: null)];
+      expect(
+        identical(
+          ZhConversion.convert(unchanged, converter: _MapConverter(const {})),
+          unchanged,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('ZhConversion.convert', () {
     test('converts text, translation and inline parts', () {
       final converter = open(ZhConfig.s2twp);
@@ -162,4 +219,17 @@ void main() {
       );
     });
   }, skip: skipReason);
+}
+
+/// Pure-Dart stand-in for [ZhConverter]: replaces whole strings from a map.
+class _MapConverter implements ZhConverter {
+  _MapConverter(this._map);
+
+  final Map<String, String> _map;
+
+  @override
+  String convert(String text) => _map[text] ?? text;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

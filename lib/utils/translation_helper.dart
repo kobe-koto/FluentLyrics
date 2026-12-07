@@ -97,6 +97,7 @@ class TranslationHelper {
                 text: line.text,
                 inlineParts: line.inlineParts,
                 translation: translatedText,
+                backgroundParts: line.backgroundParts,
               ),
             );
             if ((i + 1 - nextSearchStartIndex) < maxIndexMove) {

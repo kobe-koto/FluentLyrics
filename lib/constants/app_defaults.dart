@@ -26,6 +26,7 @@ class AppDefaults {
     LyricProviderType.netease,
     LyricProviderType.qqmusic,
     LyricProviderType.lrclib,
+    LyricProviderType.unison,
     LyricProviderType.kugou,
     LyricProviderType.youtubeMusic,
     LyricProviderType.llm,

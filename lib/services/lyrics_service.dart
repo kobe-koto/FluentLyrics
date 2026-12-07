@@ -8,6 +8,7 @@ import 'providers/netease_service.dart';
 import 'providers/qqmusic_service.dart';
 import 'providers/kugou_service.dart';
 import 'providers/youtube_music_service.dart';
+import 'providers/unison_service.dart';
 import 'providers/lyrics_cache_service.dart';
 import 'providers/llm_translation_service.dart';
 import '../utils/app_logger.dart';
@@ -25,6 +26,7 @@ class LyricsService {
   final QQMusicService _qqMusicService;
   final KugouService _kugouService;
   final YoutubeMusicService _youtubeMusicService;
+  final UnisonService _unisonService;
   final LlmTranslationService _llmService;
   final LyricsCacheService _cacheService;
   final LyricsSourceRegistry? _sourceRegistryOverride;
@@ -37,6 +39,7 @@ class LyricsService {
         qqMusicService: _qqMusicService,
         kugouService: _kugouService,
         youtubeMusicService: _youtubeMusicService,
+        unisonService: _unisonService,
         llmService: _llmService,
         cacheService: _cacheService,
       );
@@ -49,6 +52,7 @@ class LyricsService {
     QQMusicService? qqMusicService,
     KugouService? kugouService,
     YoutubeMusicService? youtubeMusicService,
+    UnisonService? unisonService,
     LlmTranslationService? llmService,
     LyricsCacheService? cacheService,
     LyricsSourceRegistry? sourceRegistry,
@@ -60,6 +64,7 @@ class LyricsService {
          qqMusicService: qqMusicService,
          kugouService: kugouService,
          youtubeMusicService: youtubeMusicService,
+         unisonService: unisonService,
          llmService: llmService,
          cacheService: cacheService,
          sourceRegistry: sourceRegistry,
@@ -73,6 +78,7 @@ class LyricsService {
     QQMusicService? qqMusicService,
     KugouService? kugouService,
     YoutubeMusicService? youtubeMusicService,
+    UnisonService? unisonService,
     LlmTranslationService? llmService,
     LyricsCacheService? cacheService,
     LyricsSourceRegistry? sourceRegistry,
@@ -83,6 +89,7 @@ class LyricsService {
        _qqMusicService = qqMusicService ?? QQMusicService(),
        _kugouService = kugouService ?? KugouService(),
        _youtubeMusicService = youtubeMusicService ?? YoutubeMusicService(),
+       _unisonService = unisonService ?? UnisonService(),
        _llmService = llmService ?? LlmTranslationService(settingsService),
        _cacheService = cacheService ?? LyricsCacheService(),
        _sourceRegistryOverride = sourceRegistry;

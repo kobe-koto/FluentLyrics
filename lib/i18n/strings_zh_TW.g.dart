@@ -519,6 +519,7 @@ class Translations$about$providers$zh_TW extends Translations$about$providers$en
 	@override late final Translations$about$providers$netease$zh_TW netease = Translations$about$providers$netease$zh_TW.internal(_root);
 	@override late final Translations$about$providers$qqmusic$zh_TW qqmusic = Translations$about$providers$qqmusic$zh_TW.internal(_root);
 	@override late final Translations$about$providers$lrclib$zh_TW lrclib = Translations$about$providers$lrclib$zh_TW.internal(_root);
+	@override late final Translations$about$providers$unison$zh_TW unison = Translations$about$providers$unison$zh_TW.internal(_root);
 	@override late final Translations$about$providers$llm$zh_TW llm = Translations$about$providers$llm$zh_TW.internal(_root);
 }
 
@@ -567,6 +568,8 @@ class Translations$lyrics$info$zh_TW extends Translations$lyrics$info$en {
 	@override String copyright({required Object value}) => '版權：${value}';
 	@override String translationProvider({required Object value}) => '翻譯來源：${value}';
 	@override String translationContributor({required Object value}) => '翻譯貢獻者：${value}';
+	@override String lyricsFrom({required Object value}) => '歌詞來自 ${value}';
+	@override String submittedBy({required Object value}) => '由 ${value} 提交';
 }
 
 // Path: settings.destinations.priority
@@ -648,6 +651,7 @@ class Translations$settings$priority$providers$zh_TW extends Translations$settin
 	@override String get qqmusicName => 'QQ 音樂';
 	@override String get kugouName => '酷狗音樂';
 	@override String get youtubeMusicName => 'YouTube Music';
+	@override String get unisonName => 'Unison';
 	@override String get llmName => 'LLM 翻譯';
 	@override String get cacheName => '快取';
 }
@@ -710,6 +714,17 @@ class Translations$about$providers$lrclib$zh_TW extends Translations$about$provi
 	// Translations
 	@override String get name => 'LRCLIB';
 	@override String get description => '開放歌詞資料庫';
+}
+
+// Path: about.providers.unison
+class Translations$about$providers$unison$zh_TW extends Translations$about$providers$unison$en {
+	Translations$about$providers$unison$zh_TW.internal(TranslationsZhTw root) : this._root = root, super.internal(root);
+
+	final TranslationsZhTw _root; // ignore: unused_field
+
+	// Translations
+	@override String get name => 'Unison';
+	@override String get description => '社群提交的歌詞資料庫';
 }
 
 // Path: about.providers.llm

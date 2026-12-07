@@ -8,7 +8,13 @@ class Lyric {
   final List<LyricInlinePart>? inlineParts;
   final String? translation;
 
+  /// Background vocals (TTML `ttm:role="x-bg"`), shown as a smaller sub line
+  /// under [text] with their own timing. Never part of [text] or
+  /// [inlineParts]. Joining the part texts gives [backgroundText].
+  final List<LyricInlinePart>? backgroundParts;
+
   /// Kanji readings for this line (furigana). Display only: never persisted.
+  /// Main line only; [backgroundParts] are not annotated.
   final List<FuriganaAnnotation>? annotations;
 
   Lyric({
@@ -17,8 +23,61 @@ class Lyric {
     this.endTime,
     this.inlineParts,
     this.translation,
+    this.backgroundParts,
     this.annotations,
   });
+
+  /// Background vocal text, or an empty string when there is none.
+  String get backgroundText =>
+      backgroundParts?.map((p) => p.text).join().trim() ?? '';
+
+  bool get hasBackground => backgroundText.isNotEmpty;
+
+  /// The later of [endTime] and the last background part end. Null only
+  /// when the line has no end and no background parts.
+  Duration? get effectiveEndTime {
+    final parts = backgroundParts;
+    if (parts == null || parts.isEmpty) return endTime;
+    var latest = parts.first.endTime;
+    for (final part in parts) {
+      if (part.endTime > latest) latest = part.endTime;
+    }
+    final end = endTime;
+    if (end == null) return latest;
+    return latest > end ? latest : end;
+  }
+
+  static const Object _unset = Object();
+
+  /// Copies this line. Nullable fields take [_unset] by default, so passing
+  /// `null` explicitly clears them (e.g. `copyWith(inlineParts: null)`).
+  Lyric copyWith({
+    Duration? startTime,
+    Object? endTime = _unset,
+    String? text,
+    Object? inlineParts = _unset,
+    Object? translation = _unset,
+    Object? backgroundParts = _unset,
+    Object? annotations = _unset,
+  }) {
+    return Lyric(
+      startTime: startTime ?? this.startTime,
+      endTime: identical(endTime, _unset) ? this.endTime : endTime as Duration?,
+      text: text ?? this.text,
+      inlineParts: identical(inlineParts, _unset)
+          ? this.inlineParts
+          : inlineParts as List<LyricInlinePart>?,
+      translation: identical(translation, _unset)
+          ? this.translation
+          : translation as String?,
+      backgroundParts: identical(backgroundParts, _unset)
+          ? this.backgroundParts
+          : backgroundParts as List<LyricInlinePart>?,
+      annotations: identical(annotations, _unset)
+          ? this.annotations
+          : annotations as List<FuriganaAnnotation>?,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'startTime': startTime.inMilliseconds,
@@ -27,6 +86,8 @@ class Lyric {
     if (inlineParts != null)
       'inlineParts': inlineParts!.map((p) => p.toJson()).toList(),
     if (translation != null) 'translation': translation,
+    if (backgroundParts != null)
+      'backgroundParts': backgroundParts!.map((p) => p.toJson()).toList(),
   };
 
   factory Lyric.fromJson(Map<String, dynamic> json) => Lyric(
@@ -35,13 +96,17 @@ class Lyric {
         ? Duration(milliseconds: json['endTime'] as int)
         : null,
     text: json['text'] as String,
-    inlineParts: json['inlineParts'] != null
-        ? (json['inlineParts'] as List)
-              .map((p) => LyricInlinePart.fromJson(p as Map<String, dynamic>))
-              .toList()
-        : null,
+    inlineParts: _partsFromJson(json['inlineParts']),
     translation: json['translation'] as String?,
+    backgroundParts: _partsFromJson(json['backgroundParts']),
   );
+
+  static List<LyricInlinePart>? _partsFromJson(Object? raw) {
+    if (raw == null) return null;
+    return (raw as List)
+        .map((p) => LyricInlinePart.fromJson(p as Map<String, dynamic>))
+        .toList();
+  }
 }
 
 class LyricInlinePart {
@@ -116,6 +181,13 @@ class LyricsResult {
   final String? composer;
   final String? contributor;
   final String? copyright;
+
+  /// Link for the source credit, e.g. the Unison song page. Providers whose
+  /// terms require a linked credit set it; the info line renders it as a link.
+  final String? sourceUrl;
+
+  /// Link for [contributor], e.g. the Unison curator page.
+  final String? contributorUrl;
   final bool isPureMusic;
   final Map<String, String>? metadata;
   final List<Map<String, String>>? rawTranslation;
@@ -147,6 +219,8 @@ class LyricsResult {
     this.composer,
     this.contributor,
     this.copyright,
+    this.sourceUrl,
+    this.contributorUrl,
     this.isPureMusic = false,
     this.metadata,
     this.language,
@@ -217,6 +291,8 @@ class LyricsResult {
     String? composer,
     String? contributor,
     String? copyright,
+    String? sourceUrl,
+    String? contributorUrl,
     bool? isPureMusic,
     Map<String, String>? metadata,
     String? language,
@@ -239,6 +315,8 @@ class LyricsResult {
       composer: composer ?? this.composer,
       contributor: contributor ?? this.contributor,
       copyright: copyright ?? this.copyright,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
+      contributorUrl: contributorUrl ?? this.contributorUrl,
       isPureMusic: isPureMusic ?? this.isPureMusic,
       metadata: metadata ?? this.metadata,
       language: language ?? this.language,
@@ -305,6 +383,8 @@ class LyricsResult {
     'composer': composer,
     'contributor': contributor,
     'copyright': copyright,
+    if (sourceUrl != null) 'sourceUrl': sourceUrl,
+    if (contributorUrl != null) 'contributorUrl': contributorUrl,
     'isPureMusic': isPureMusic,
     if (metadata != null) 'metadata': metadata,
     if (language != null) 'language': language,
@@ -330,6 +410,8 @@ class LyricsResult {
     composer: json['composer'] as String?,
     contributor: json['contributor'] as String?,
     copyright: json['copyright'] as String?,
+    sourceUrl: json['sourceUrl'] as String?,
+    contributorUrl: json['contributorUrl'] as String?,
     isPureMusic: json['isPureMusic'] as bool? ?? false,
     metadata: json['metadata'] != null
         ? Map<String, String>.from(json['metadata'])

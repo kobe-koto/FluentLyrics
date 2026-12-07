@@ -7,6 +7,7 @@ A cross-platform lyrics viewer built with Flutter that displays and synchronizes
 - Netease Music
 - QQ Music
 - LRCLIB
+- Unison (off by default; enable it in provider settings)
 
 ## Features
 - Synchronized and syllable-synced (rich) lyrics support.

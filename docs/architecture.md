@@ -15,7 +15,8 @@ MediaService.create()  --->  LyricsProvider
         |                         |         |
         |                         |         +--> LyricsSourceRegistry
         |                         |         |       lrclib, musixmatch, netease,
-        |                         |         |       qqmusic, cache, llm
+        |                         |         |       qqmusic, kugou, youtubeMusic,
+        |                         |         |       unison, cache, llm
         |                         |         +--> winner_selector
         |                         +--> LyricsCacheService (Isar)
         |                         +--> ZhConversionService (libopencc)
@@ -78,6 +79,7 @@ Provider services:
 | `musixmatch` | `MusixmatchService` | Android API (`apic.musixmatch.com`, `android-player-v1.0`); token in secure storage. Placeholder tokens are not saved. 401 `renew` fetches a new token and does not replace a usable token with a placeholder |
 | `netease` | `NeteaseService` | EAPI search; can return reading tracks |
 | `qqmusic` | `QQMusicService` | Signed `musics.fcg` search; encrypted lyric payload in `qqmusic_lyric_decoder.dart`; word-level kana |
+| `unison` | `UnisonService` | `GET unison.betterlyrics.org/lyrics` (song, main artist, album, duration); TTML via `ttml_parser.dart`, LRC, or plain. 404 `NOT_FOUND` is empty, not a failure. Unison's terms require a linked credit next to the lyrics, so the result carries `sourceUrl` (song page) and `contributorUrl` (curator page), persisted in `LyricCache`, and `_LyricsInfoLine` renders "Lyrics from Unison · submitted by NAME" with both links. Never relabel these lyrics as another provider. LRC may use `[start~end]` line headers and `<end><start>` word-tag pairs, which `UnisonService` parses itself. Results with `sourceUrl` are excluded from Richify as target and as source (`RichifyHelper.isEligible`) |
 | `cache` | `LyricsCacheService` | Isar, not a network source |
 | `llm` | `LlmTranslationService` | Translation only |
 
@@ -85,7 +87,9 @@ Provider services:
 
 ## Models
 
-`Lyric` is one line: start, optional end, text, optional `inlineParts` (word-level times), optional translation, optional furigana `annotations`.
+`Lyric` is one line: start, optional end, text, optional `inlineParts` (word-level times), optional translation, optional furigana `annotations`, and optional `backgroundParts`.
+
+`backgroundParts` is a separate background-vocal track with its own word timing. It is never part of `text` or `inlineParts`. `TtmlParser` routes TTML `ttm:role="x-bg"` spans into it; a line that has only background spans is promoted to a normal line. The track is persisted in `LyricCache` (`LyricItem.backgroundParts`), converted by `ZhConversionService` like the main line, and not annotated with furigana. `Lyric.effectiveEndTime` is the later of `endTime` and the last background part end. `LyricBackgroundLine` (a `part` of `lyric_line.dart`) renders it as a smaller, dimmer sub line under the main text.
 
 `LyricsResult` is one provider payload: lines, source label, sync flags, credits, artwork URLs, optional `LyricsReading` (`kana` or `romaji`), language, and translation fields. `translation: true` means this result is a translation payload rather than the primary lyrics.
 
@@ -106,7 +110,7 @@ Cache id is `sha256(title|artists|album|durationSeconds)` plus `_rich` or `_std`
 - attach readings from the provider track, with `annotationBias` controlling pairing
 - repair rich-sync inline parts when those experimental fixes are on
 
-Rendering is split across `lib/widgets/screen/lyrics/` (`lyrics_list`, `lyrics_header`, `lyrics_background`, `lyrics_control_area`, `lyrics_candidate_sheet`) and `lib/widgets/lyric_line.dart` / `ruby_text.dart`. `lib/screens/lyrics_screen.dart` still owns layout and a few private section widgets. Prefer new lyrics UI in `lib/widgets/screen/lyrics/` instead of growing the screen file.
+Rendering is split across `lib/widgets/screen/lyrics/` (`lyrics_list`, `lyrics_header`, `lyrics_background`, `lyrics_control_area`, `lyrics_candidate_sheet`) and `lib/widgets/lyric_line.dart` (with its `part` `lyric_background_line.dart` for the background-vocal sub line) / `ruby_text.dart`. `lib/screens/lyrics_screen.dart` still owns layout and a few private section widgets. Prefer new lyrics UI in `lib/widgets/screen/lyrics/` instead of growing the screen file.
 
 Position for highlighting comes from the media service, plus global and per-track offset. `currentPositionNotifier` updates on every position tick. `positionResyncNotifier` fires when the highlighted line changes, when playback seeks backward, or when a tick jumps by more than 400 ms. The list uses that signal to resnap instead of rebuilding on every tick.
 

@@ -9,6 +9,7 @@ import 'providers/musixmatch_service.dart';
 import 'providers/netease_service.dart';
 import 'providers/qqmusic_service.dart';
 import 'providers/kugou_service.dart';
+import 'providers/unison_service.dart';
 import 'providers/youtube_music_service.dart';
 
 class LyricsFetchRequest {
@@ -157,6 +158,13 @@ LyricsSourceCapabilities declaredCapabilitiesFor(LyricProviderType type) {
     LyricProviderType.youtubeMusic => const LyricsSourceCapabilities(
       syncLevels: {LyricsSyncLevel.plain, LyricsSyncLevel.line},
     ),
+    LyricProviderType.unison => const LyricsSourceCapabilities(
+      syncLevels: {
+        LyricsSyncLevel.plain,
+        LyricsSyncLevel.line,
+        LyricsSyncLevel.inline,
+      },
+    ),
     // Cached rows can hold any provider's payload.
     LyricProviderType.cache => LyricsSourceCapabilities.unknown,
     LyricProviderType.llm => const LyricsSourceCapabilities(
@@ -192,6 +200,7 @@ class LyricsSourceRegistry {
     required QQMusicService qqMusicService,
     required KugouService kugouService,
     required YoutubeMusicService youtubeMusicService,
+    required UnisonService unisonService,
     required LlmTranslationService llmService,
     required LyricsCacheService cacheService,
   }) {
@@ -204,6 +213,7 @@ class LyricsSourceRegistry {
         QQMusicLyricsSource(qqMusicService),
         KugouLyricsSource(kugouService),
         YoutubeMusicLyricsSource(youtubeMusicService),
+        UnisonLyricsSource(unisonService),
         LlmLyricsSource(llmService),
       ],
     );
@@ -426,6 +436,31 @@ class YoutubeMusicLyricsSource extends LyricsSource {
       artist: request.artist,
       durationSeconds: request.durationSeconds,
       onStatusUpdate: request.onStatusUpdate,
+      scope: request.scope,
+    );
+  }
+}
+
+class UnisonLyricsSource extends LyricsSource {
+  UnisonLyricsSource(this._service);
+
+  final UnisonService _service;
+
+  @override
+  LyricProviderType get type => LyricProviderType.unison;
+
+  @override
+  LyricsSourceCapabilities get capabilities => declaredCapabilitiesFor(type);
+
+  @override
+  Future<LyricsResult> fetchLyrics(LyricsFetchRequest request) {
+    return _service.fetchLyrics(
+      title: request.title,
+      artist: request.artist,
+      album: request.album,
+      durationSeconds: request.durationSeconds,
+      onStatusUpdate: request.onStatusUpdate,
+      trimMetadata: request.shouldTrimMetadata,
       scope: request.scope,
     );
   }

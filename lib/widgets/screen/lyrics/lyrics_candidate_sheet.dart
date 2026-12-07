@@ -10,6 +10,7 @@ import '../../../services/opencc/zh_conversion.dart';
 import '../../../services/opencc/zh_conversion_service.dart';
 import '../../../theme/monospace_text_style.dart';
 import '../../../utils/lyrics_candidate_helper.dart';
+import '../../../utils/richify_helper.dart';
 import '../../../utils/translation_helper.dart';
 
 /// Shows a modal bottom sheet that lists all lyric candidates and translation
@@ -351,9 +352,10 @@ class _LyricsTab extends StatelessWidget {
     );
     final zhIgnored = provider.zhConversionIgnoredLanguages.current;
 
-    // All rich-sync candidates that could be used as Richify sources.
+    // All rich-sync candidates that could be used as Richify sources. Results
+    // with a linked credit (Unison) are left out on both sides.
     final richSources = candidates
-        .where((c) => c.isRichSync)
+        .where((c) => c.isRichSync && RichifyHelper.isEligible(c))
         .toList(growable: false);
 
     if (candidates.isEmpty && skipped.isEmpty) {
@@ -478,6 +480,7 @@ class _LyricsTab extends StatelessWidget {
         final canRichify =
             candidate.isSynced &&
             !candidate.isRichSync &&
+            RichifyHelper.isEligible(candidate) &&
             richSources.isNotEmpty;
 
         return _CandidateTile(
@@ -718,6 +721,7 @@ class _CandidateTile extends StatelessWidget {
     if (src.contains('qq music')) return LyricProviderType.qqmusic;
     if (src.contains('kugou music')) return LyricProviderType.kugou;
     if (src.contains('youtube music')) return LyricProviderType.youtubeMusic;
+    if (src.contains('unison')) return LyricProviderType.unison;
     if (src.contains('cache')) return LyricProviderType.cache;
     return null;
   }

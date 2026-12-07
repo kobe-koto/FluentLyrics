@@ -218,6 +218,7 @@
         "qqmusicName": "QQ Music",
         "kugouName": "Kugou Music",
         "youtubeMusicName": "YouTube Music",
+        "unisonName": "Unison",
         "llmName": "LLM Translation",
         "cacheName": "Cache"
       },
@@ -300,6 +301,10 @@
         "name": "LRCLIB",
         "description": "Open lyrics database"
       },
+      "unison": {
+        "name": "Unison",
+        "description": "Community-submitted lyrics database"
+      },
       "llm": {
         "name": "LLM Translation",
         "description": "Optional translation through an OpenAI-compatible API"
@@ -348,7 +353,9 @@
       "contributor": "Contributor: {{value}}",
       "copyright": "Copyright: {{value}}",
       "translationProvider": "Translation Provider: {{value}}",
-      "translationContributor": "Translation Contributor: {{value}}"
+      "translationContributor": "Translation Contributor: {{value}}",
+      "lyricsFrom": "Lyrics from {{value}}",
+      "submittedBy": "submitted by {{value}}"
     }
   },
   "permission": {

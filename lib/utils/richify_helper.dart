@@ -34,11 +34,28 @@ class RichifyHelper {
   ///
   /// [textThreshold] controls the minimum Dice similarity (0–100) required for
   /// a text-based fallback match.
+  /// Whether [result] may take part in Richify, as target or source.
+  ///
+  /// A result with a linked credit (Unison sets [LyricsResult.sourceUrl])
+  /// must keep its credit attached to exactly the timing that provider
+  /// published. Richify would either relabel it while keeping its links, or
+  /// move its word timing under another provider's name, so it is excluded.
+  static bool isEligible(LyricsResult result) {
+    final url = result.sourceUrl;
+    return url == null || url.trim().isEmpty;
+  }
+
   static LyricsResult apply({
     required LyricsResult syncedTarget,
     required LyricsResult richSource,
     int textThreshold = _kDefaultTextThreshold,
   }) {
+    if (!isEligible(syncedTarget) || !isEligible(richSource)) {
+      AppLogger.debug(
+        '[RichifyHelper] Skipped: a linked-credit result cannot be richified.',
+      );
+      return syncedTarget;
+    }
     final sourceLines = richSource.lyrics;
 
     final newLyrics = syncedTarget.lyrics.map((targetLine) {
@@ -228,12 +245,7 @@ class RichifyHelper {
     final ratio = matchedChars / target.text.length;
     if (ratio < _kMinAlignmentRatio) {
       // Too different — give up rich timing for this line.
-      return Lyric(
-        startTime: target.startTime,
-        endTime: target.endTime,
-        text: target.text,
-        translation: target.translation,
-      );
+      return target.copyWith(inlineParts: null);
     }
 
     // Map each target char to a source part via the alignment.
@@ -256,12 +268,7 @@ class RichifyHelper {
       }
     }
     if (firstAssigned == -1) {
-      return Lyric(
-        startTime: target.startTime,
-        endTime: target.endTime,
-        text: target.text,
-        translation: target.translation,
-      );
+      return target.copyWith(inlineParts: null);
     }
     // Backward-fill the head.
     for (int ti = 0; ti < target.text.length; ti++) {
@@ -320,13 +327,9 @@ class RichifyHelper {
       }
     }
 
-    return Lyric(
-      startTime: target.startTime,
-      endTime: target.endTime,
-      text: target.text,
-      inlineParts: newParts,
-      translation: target.translation,
-    );
+    // Background parts stay the target's own; they are never borrowed from
+    // [src] (copyWith keeps them, and Unison results are not eligible anyway).
+    return target.copyWith(inlineParts: newParts);
   }
 
   /// Tolerant per-char equality: case-insensitive + folds common CJK

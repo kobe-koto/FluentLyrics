@@ -52,8 +52,8 @@ class ZhConversion {
     return ScriptDetector.looksJapaneseLines(_textsOf(lyrics));
   }
 
-  /// Converts every displayed string of [lyrics] (line text, translation and
-  /// rich-sync inline parts). Returns the input list unchanged when no string
+  /// Converts every displayed string of [lyrics] (line text, translation,
+  /// rich-sync inline parts and background-vocal parts). Returns the input list unchanged when no string
   /// is affected, so callers can keep using identity to detect changes.
   static List<Lyric> convert(
     List<Lyric> lyrics, {
@@ -67,23 +67,18 @@ class ZhConversion {
         final String value => converter.convert(value),
         null => null,
       };
-      final inlineParts = switch (lyric.inlineParts) {
-        final List<LyricInlinePart> parts => [
-          for (final part in parts)
-            LyricInlinePart(
-              startTime: part.startTime,
-              endTime: part.endTime,
-              text: converter.convert(part.text),
-            ),
-        ],
-        null => null,
-      };
+      final inlineParts = _convertParts(lyric.inlineParts, converter);
+      final backgroundParts = _convertParts(lyric.backgroundParts, converter);
 
       final partsChanged =
           inlineParts != null && _partsDiffer(inlineParts, lyric.inlineParts!);
+      final backgroundChanged =
+          backgroundParts != null &&
+          _partsDiffer(backgroundParts, lyric.backgroundParts!);
       if (text != lyric.text ||
           translation != lyric.translation ||
-          partsChanged) {
+          partsChanged ||
+          backgroundChanged) {
         changed = true;
         converted.add(
           Lyric(
@@ -92,6 +87,7 @@ class ZhConversion {
             text: text,
             inlineParts: inlineParts,
             translation: translation,
+            backgroundParts: backgroundParts,
           ),
         );
       } else {
@@ -101,11 +97,31 @@ class ZhConversion {
     return changed ? converted : lyrics;
   }
 
+  static List<LyricInlinePart>? _convertParts(
+    List<LyricInlinePart>? parts,
+    ZhConverter converter,
+  ) {
+    if (parts == null) return null;
+    return [
+      for (final part in parts)
+        LyricInlinePart(
+          startTime: part.startTime,
+          endTime: part.endTime,
+          text: converter.convert(part.text),
+        ),
+    ];
+  }
+
   static Iterable<String> _textsOf(List<Lyric> lyrics) sync* {
     for (final lyric in lyrics) {
       yield lyric.text;
       if (lyric.translation case final String translation) yield translation;
       if (lyric.inlineParts case final List<LyricInlinePart> parts) {
+        for (final part in parts) {
+          yield part.text;
+        }
+      }
+      if (lyric.backgroundParts case final List<LyricInlinePart> parts) {
         for (final part in parts) {
           yield part.text;
         }

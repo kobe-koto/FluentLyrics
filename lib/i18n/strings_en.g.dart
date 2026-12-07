@@ -1048,6 +1048,7 @@ class Translations$about$providers$en {
 	late final Translations$about$providers$netease$en netease = Translations$about$providers$netease$en.internal(_root);
 	late final Translations$about$providers$qqmusic$en qqmusic = Translations$about$providers$qqmusic$en.internal(_root);
 	late final Translations$about$providers$lrclib$en lrclib = Translations$about$providers$lrclib$en.internal(_root);
+	late final Translations$about$providers$unison$en unison = Translations$about$providers$unison$en.internal(_root);
 	late final Translations$about$providers$llm$en llm = Translations$about$providers$llm$en.internal(_root);
 }
 
@@ -1136,6 +1137,12 @@ class Translations$lyrics$info$en {
 
 	/// en: 'Translation Contributor: {{value}}'
 	String translationContributor({required Object value}) => 'Translation Contributor: ${value}';
+
+	/// en: 'Lyrics from {{value}}'
+	String lyricsFrom({required Object value}) => 'Lyrics from ${value}';
+
+	/// en: 'submitted by {{value}}'
+	String submittedBy({required Object value}) => 'submitted by ${value}';
 }
 
 // Path: settings.destinations.priority
@@ -1254,6 +1261,9 @@ class Translations$settings$priority$providers$en {
 	/// en: 'YouTube Music'
 	String get youtubeMusicName => 'YouTube Music';
 
+	/// en: 'Unison'
+	String get unisonName => 'Unison';
+
 	/// en: 'LLM Translation'
 	String get llmName => 'LLM Translation';
 
@@ -1349,6 +1359,21 @@ class Translations$about$providers$lrclib$en {
 
 	/// en: 'Open lyrics database'
 	String get description => 'Open lyrics database';
+}
+
+// Path: about.providers.unison
+class Translations$about$providers$unison$en {
+	Translations$about$providers$unison$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Unison'
+	String get name => 'Unison';
+
+	/// en: 'Community-submitted lyrics database'
+	String get description => 'Community-submitted lyrics database';
 }
 
 // Path: about.providers.llm

@@ -20,6 +20,8 @@ class LyricCache {
   String? composer;
   String? contributor;
   String? copyright;
+  String? sourceUrl;
+  String? contributorUrl;
   List<String>? artworkUrls;
   late bool isPureMusic;
   late List<LyricItem> lyrics;
@@ -34,15 +36,8 @@ class LyricCache {
                   ? Duration(milliseconds: l.endTimeMs!)
                   : null,
               text: l.text,
-              inlineParts: l.inlineParts
-                  ?.map(
-                    (p) => LyricInlinePart(
-                      startTime: Duration(milliseconds: p.startTimeMs),
-                      endTime: Duration(milliseconds: p.endTimeMs),
-                      text: p.text,
-                    ),
-                  )
-                  .toList(),
+              inlineParts: _partsFromItems(l.inlineParts),
+              backgroundParts: _partsFromItems(l.backgroundParts),
             ),
           )
           .toList(),
@@ -56,6 +51,8 @@ class LyricCache {
       composer: composer,
       contributor: contributor,
       copyright: copyright,
+      sourceUrl: sourceUrl,
+      contributorUrl: contributorUrl,
       isPureMusic: isPureMusic,
       artworkUrls: artworkUrls,
     );
@@ -72,6 +69,8 @@ class LyricCache {
     cache.composer = result.composer;
     cache.contributor = result.contributor;
     cache.copyright = result.copyright;
+    cache.sourceUrl = result.sourceUrl;
+    cache.contributorUrl = result.contributorUrl;
     cache.isPureMusic = result.isPureMusic;
     cache.artworkUrls = result.artworkUrls;
     cache.lyrics = result.lyrics
@@ -80,19 +79,34 @@ class LyricCache {
             ..startTimeMs = l.startTime.inMilliseconds
             ..endTimeMs = l.endTime?.inMilliseconds
             ..text = l.text
-            ..inlineParts = l.inlineParts
-                ?.map(
-                  (p) => LyricItemInlinePart()
-                    ..startTimeMs = p.startTime.inMilliseconds
-                    ..endTimeMs = p.endTime.inMilliseconds
-                    ..text = p.text,
-                )
-                .toList(),
+            ..inlineParts = _itemsFromParts(l.inlineParts)
+            ..backgroundParts = _itemsFromParts(l.backgroundParts),
         )
         .toList();
     return cache;
   }
 }
+
+List<LyricInlinePart>? _partsFromItems(List<LyricItemInlinePart>? items) =>
+    items
+        ?.map(
+          (p) => LyricInlinePart(
+            startTime: Duration(milliseconds: p.startTimeMs),
+            endTime: Duration(milliseconds: p.endTimeMs),
+            text: p.text,
+          ),
+        )
+        .toList();
+
+List<LyricItemInlinePart>? _itemsFromParts(List<LyricInlinePart>? parts) =>
+    parts
+        ?.map(
+          (p) => LyricItemInlinePart()
+            ..startTimeMs = p.startTime.inMilliseconds
+            ..endTimeMs = p.endTime.inMilliseconds
+            ..text = p.text,
+        )
+        .toList();
 
 @Collection()
 class TranslationCache {
@@ -183,6 +197,9 @@ class LyricItem {
   int? endTimeMs;
   late String text;
   List<LyricItemInlinePart>? inlineParts;
+
+  /// Background-vocal parts (sub line), see [Lyric.backgroundParts].
+  List<LyricItemInlinePart>? backgroundParts;
 }
 
 @embedded

@@ -218,6 +218,7 @@
         "qqmusicName": "QQ 音乐",
         "kugouName": "酷狗音乐",
         "youtubeMusicName": "YouTube Music",
+        "unisonName": "Unison",
         "llmName": "LLM 翻译",
         "cacheName": "缓存"
       },
@@ -300,6 +301,10 @@
         "name": "LRCLIB",
         "description": "开放歌词数据库"
       },
+      "unison": {
+        "name": "Unison",
+        "description": "社区提交的歌词数据库"
+      },
       "llm": {
         "name": "LLM 翻译",
         "description": "通过 OpenAI 兼容 API 提供的可选翻译"
@@ -348,7 +353,9 @@
       "contributor": "贡献者：{{value}}",
       "copyright": "版权：{{value}}",
       "translationProvider": "翻译来源：{{value}}",
-      "translationContributor": "翻译贡献者：{{value}}"
+      "translationContributor": "翻译贡献者：{{value}}",
+      "lyricsFrom": "歌词来自 {{value}}",
+      "submittedBy": "由 {{value}} 提交"
     }
   },
   "permission": {

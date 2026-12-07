@@ -180,16 +180,7 @@ class LyricsDisplayPipeline {
             continue;
           }
           changed = true;
-          annotated.add(
-            Lyric(
-              startTime: lyrics[i].startTime,
-              endTime: lyrics[i].endTime,
-              text: lyrics[i].text,
-              inlineParts: lyrics[i].inlineParts,
-              translation: lyrics[i].translation,
-              annotations: annotations,
-            ),
-          );
+          annotated.add(lyrics[i].copyWith(annotations: annotations));
         }
         _annotatedLyricsSource = lyrics;
         _annotatedLyricsReading = reading;
@@ -276,14 +267,7 @@ class LyricsDisplayPipeline {
     }
 
     changed();
-    return Lyric(
-      startTime: lyric.startTime,
-      endTime: lyric.endTime,
-      text: lyric.text,
-      inlineParts: lyric.inlineParts,
-      translation: lyric.translation,
-      annotations: readings,
-    );
+    return lyric.copyWith(annotations: readings);
   }
 
   List<Lyric> _buildDisplayedLyrics({

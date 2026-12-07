@@ -9,6 +9,8 @@ import '../utils/furigana_helper.dart';
 import 'line_wide_lyric.dart';
 import 'ruby_text.dart';
 
+part 'lyric_background_line.dart';
+
 class LyricLine extends StatelessWidget {
   static const Duration _translationAnimationDuration = Duration(
     milliseconds: 260,
@@ -167,6 +169,31 @@ class LyricLine extends StatelessWidget {
                   clipBehavior: Clip.none,
                   child: mainText,
                 ),
+                if (lyric.hasBackground)
+                  // Same easing as the main text for the rich/plain switch.
+                  AnimatedSize(
+                    duration: lyricRowFocusInDuration,
+                    curve: lyricRowFocusInCurve,
+                    alignment: Alignment.topLeft,
+                    clipBehavior: Clip.none,
+                    child: _KeepRich(
+                      rich: isHighlighted || isPrerendered,
+                      active: _wordsActive,
+                      inViewport: inViewport,
+                      builder: (context, rich) => LyricBackgroundLine(
+                        parts: _getMergedInlineParts(lyric.backgroundParts!),
+                        rich: rich,
+                        lineWide: experimentalLineWideRichWipe,
+                        adjustedPosition: adjustedPosition,
+                        isPlaying: isPlaying,
+                        isHighlighted: _wordsActive,
+                        resyncGeneration: resyncGeneration,
+                        richSyncThreshold: richSyncThreshold,
+                        experimentalRichInlineFontSizeGlitching:
+                            experimentalRichInlineFontSizeGlitching,
+                      ),
+                    ),
+                  ),
                 _buildTranslationSwitcher(shouldDisplayTranslation),
               ],
             );

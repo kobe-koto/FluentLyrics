@@ -9,6 +9,7 @@ enum LyricProviderType {
   qqmusic,
   kugou,
   youtubeMusic,
+  unison,
   cache,
   llm,
 }
@@ -33,6 +34,7 @@ LyricProviderType? lyricProviderTypeFromSource(String? source) {
     'qq music' => LyricProviderType.qqmusic,
     'kugou music' => LyricProviderType.kugou,
     'youtube music' => LyricProviderType.youtubeMusic,
+    'unison' => LyricProviderType.unison,
     'cache' => LyricProviderType.cache,
     'llm translation' => LyricProviderType.llm,
     _ => null,
@@ -54,6 +56,8 @@ extension LyricProviderTypeMetadata on LyricProviderType {
         return {'color': const Color(0xFF0062FF), 'name': 'Kugou Music'};
       case LyricProviderType.youtubeMusic:
         return {'color': Colors.red, 'name': 'YouTube Music'};
+      case LyricProviderType.unison:
+        return {'color': const Color(0xFFF20C32), 'name': 'Unison'};
       case LyricProviderType.llm:
         return {'color': Colors.purple, 'name': 'LLM Translation'};
       case LyricProviderType.cache:
@@ -70,6 +74,7 @@ extension LyricProviderTypeMetadata on LyricProviderType {
       LyricProviderType.qqmusic => 'https://y.qq.com/',
       LyricProviderType.kugou => 'https://www.kugou.com/',
       LyricProviderType.youtubeMusic => 'https://music.youtube.com/',
+      LyricProviderType.unison => 'https://unison.betterlyrics.org/',
       LyricProviderType.cache || LyricProviderType.llm => null,
     };
   }
@@ -85,6 +90,7 @@ extension LyricProviderTypeMetadata on LyricProviderType {
       LyricProviderType.kugou => 'assets/provider_logos/kugou.svg',
       LyricProviderType.youtubeMusic =>
         'assets/provider_logos/youtube_music.svg',
+      LyricProviderType.unison => 'assets/provider_logos/unison.svg',
       LyricProviderType.llm => 'assets/provider_logos/llm.svg',
       LyricProviderType.cache => null,
     };
@@ -108,6 +114,8 @@ extension LyricProviderTypeMetadata on LyricProviderType {
         return p.kugouName;
       case LyricProviderType.youtubeMusic:
         return p.youtubeMusicName;
+      case LyricProviderType.unison:
+        return p.unisonName;
       case LyricProviderType.llm:
         return p.llmName;
       case LyricProviderType.cache:

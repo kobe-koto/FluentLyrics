@@ -29,6 +29,11 @@ class AboutProvidersScreen extends StatelessWidget {
       name: 'lrclib',
       uri: 'https://lrclib.net/',
     ),
+    _Provider(
+      icon: Icons.lyrics_outlined,
+      name: 'unison',
+      uri: 'https://unison.betterlyrics.org/',
+    ),
     _Provider(icon: Icons.auto_awesome_outlined, name: 'llm'),
   ];
 
@@ -69,6 +74,11 @@ class AboutProvidersScreen extends StatelessWidget {
       ),
       _ProviderDetails(
         item: _providers[4],
+        name: about.providers.unison.name,
+        description: about.providers.unison.description,
+      ),
+      _ProviderDetails(
+        item: _providers[5],
         name: about.providers.llm.name,
         description: about.providers.llm.description,
       ),

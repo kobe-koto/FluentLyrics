@@ -20,50 +20,52 @@ class LyricsDisplayHelper {
 
   static Lyric _withoutTimestamps(Lyric lyric) {
     final parts = lyric.inlineParts;
-    List<LyricInlinePart>? strippedParts;
-    var partsChanged = false;
-    if (parts != null) {
-      strippedParts = <LyricInlinePart>[
-        for (final part in parts)
-          if (part.startTime == Duration.zero && part.endTime == Duration.zero)
-            part
-          else
-            LyricInlinePart(
-              startTime: Duration.zero,
-              endTime: Duration.zero,
-              text: part.text,
-            ),
-      ];
-      for (var i = 0; i < parts.length; i++) {
-        if (!identical(parts[i], strippedParts[i])) {
-          partsChanged = true;
-          break;
-        }
-      }
-    }
+    final strippedParts = _zeroTimes(parts);
+    final background = lyric.backgroundParts;
+    final strippedBackground = _zeroTimes(background);
+    final partsChanged = !identical(parts, strippedParts);
+    final backgroundChanged = !identical(background, strippedBackground);
     final timesClear =
         lyric.startTime == Duration.zero && lyric.endTime == null;
-    if (timesClear && !partsChanged) return lyric;
-    return Lyric(
+    if (timesClear && !partsChanged && !backgroundChanged) return lyric;
+    return lyric.copyWith(
       startTime: Duration.zero,
       endTime: null,
-      text: lyric.text,
-      inlineParts: partsChanged ? strippedParts : parts,
-      translation: lyric.translation,
-      annotations: lyric.annotations,
+      inlineParts: strippedParts,
+      backgroundParts: strippedBackground,
     );
   }
 
+  /// [parts] with every time set to zero; the same list when already zero.
+  static List<LyricInlinePart>? _zeroTimes(List<LyricInlinePart>? parts) {
+    if (parts == null) return null;
+    var changed = false;
+    final stripped = <LyricInlinePart>[
+      for (final part in parts)
+        if (part.startTime == Duration.zero && part.endTime == Duration.zero)
+          part
+        else
+          LyricInlinePart(
+            startTime: Duration.zero,
+            endTime: Duration.zero,
+            text: part.text,
+          ),
+    ];
+    for (var i = 0; i < parts.length; i++) {
+      if (!identical(parts[i], stripped[i])) {
+        changed = true;
+        break;
+      }
+    }
+    return changed ? stripped : parts;
+  }
+
+  /// Drops main-line word timing. Background parts are kept so the sub line
+  /// still shows; the renderer draws it static when rich sync is off.
   static List<Lyric> stripRichSync(List<Lyric> source) {
     return source.map((lyric) {
       if (lyric.inlineParts != null && lyric.inlineParts!.isNotEmpty) {
-        return Lyric(
-          startTime: lyric.startTime,
-          endTime: lyric.endTime,
-          text: lyric.text,
-          inlineParts: null,
-          translation: lyric.translation,
-        );
+        return lyric.copyWith(inlineParts: null, annotations: null);
       }
       return lyric;
     }).toList();
