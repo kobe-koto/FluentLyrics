@@ -396,6 +396,78 @@ void main() {
     });
   });
 
+  group('buildLineWideChains', () {
+    test('back-to-back CJK graphemes form one chain', () {
+      final words = [
+        word('青', 0, 300),
+        word('空', 300, 600),
+        word('に', 600, 900),
+      ];
+      expect(buildLineWideChains(words), [
+        [0, 1, 2],
+      ]);
+    });
+
+    test('a chain carries across gap words, which belong to none', () {
+      final words = [
+        word('one', 0, 300),
+        word(' ', 300, 300),
+        word('two', 300, 600),
+      ];
+      expect(buildLineWideChains(words), [
+        [0, 2],
+      ]);
+    });
+
+    test('a pause longer than chainGapMax breaks the chain', () {
+      expect(buildLineWideChains([word('a', 0, 300), word('b', 450, 600)]), [
+        [0, 1],
+      ]);
+      expect(buildLineWideChains([word('a', 0, 300), word('b', 451, 600)]), [
+        [0],
+        [1],
+      ]);
+    });
+
+    test('an out-of-order word starts a new chain', () {
+      expect(
+        buildLineWideChains([word('b', 3000, 3200), word('a', 1000, 4000)]),
+        [
+          [0],
+          [1],
+        ],
+      );
+    });
+  });
+
+  group('LineWideTimeline chains', () {
+    final words = [word('青', 0, 300), word('空', 300, 600), word('に', 600, 900)];
+
+    test('a chained word wakes when the lead can reach it', () {
+      final t = LineWideTimeline(words);
+      // Its predecessor started, so the band lead may already be on it.
+      expect(t.activityAt(1, ms(100)), WordActivity.active);
+      expect(t.activityAt(2, ms(299)), WordActivity.waiting);
+      expect(t.activityAt(2, ms(300)), WordActivity.active);
+    });
+
+    test('a chained word keeps ticking while the tail is still on it', () {
+      final t = LineWideTimeline(words);
+      // Own settle of the first word is 300 + 450; the next two graphemes
+      // settle at 1350, which bounds how long the band tail lingers.
+      expect(t.activityAt(0, ms(1000)), WordActivity.active);
+      expect(t.activityAt(0, ms(1350)), WordActivity.settled);
+      expect(t.nextChangeAt(ms(1349)), ms(1349));
+      expect(t.nextChangeAt(ms(1350)), isNull);
+    });
+
+    test('reduced motion ignores chains', () {
+      final t = LineWideTimeline(words, reducedMotion: true);
+      expect(t.activityAt(1, ms(100)), WordActivity.waiting);
+      expect(t.nextChangeAt(ms(0)), ms(300));
+    });
+  });
+
   group('LineWideClock', () {
     test('binds lazily and advances with frame time', () {
       final c = LineWideClock()..anchor(ms(1000), running: true);

@@ -565,6 +565,48 @@ void main() {
       expect([for (final w in all) w.debugPaintCount], paints);
     });
   });
+
+  group('chained band', () {
+    // Three CJK graphemes back to back: 36px of ink each, band 0.6em = 21.6px.
+    final cjk = [part('青', 0, 300), part('空', 300, 600), part('に', 600, 900)];
+
+    testWidgets('the lead reaches the next grapheme before it starts', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(position: Duration.zero, parts: cjk));
+      await tester.pump(ms(250));
+      // Chain front at 30px: 6px short of the boundary, lead 10.8px past it.
+      final sora = wordOf(tester, '空');
+      expect(sora.debugPhase, SweepPhase.band);
+      expect(sora.debugFront, closeTo(-6, 0.5));
+      expect(wordOf(tester, 'に').debugPhase, SweepPhase.waiting);
+    });
+
+    testWidgets('the tail stays on a grapheme after its part ends', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(position: Duration.zero, parts: cjk));
+      await tester.pump(ms(300));
+      final ao = wordOf(tester, '青');
+      expect(ao.debugPhase, SweepPhase.band);
+      expect(ao.debugFront, closeTo(36, 0.5));
+      expect(wordOf(tester, '空').debugFront, closeTo(0, 0.5));
+      // The trailing edge clears 36px once the front passes 46.8px (390ms).
+      await tester.pump(ms(100));
+      expect(ao.debugPhase, SweepPhase.lit);
+    });
+
+    testWidgets('a long pause breaks the band', (tester) async {
+      await tester.pumpWidget(
+        harness(
+          position: Duration.zero,
+          parts: [part('青', 0, 300), part('空', 1000, 1300)],
+        ),
+      );
+      await tester.pump(ms(290));
+      expect(wordOf(tester, '空').debugPhase, SweepPhase.waiting);
+    });
+  });
 }
 
 /// Reads a laid-out box's baseline outside its parent's layout.

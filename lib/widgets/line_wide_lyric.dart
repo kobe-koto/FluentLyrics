@@ -39,6 +39,69 @@ class _WordSignal extends ChangeNotifier {
   void ping() => notifyListeners();
 }
 
+/// Shared by the words of one chain (see [buildLineWideChains]). Each member
+/// reports its measured ink width and knots at layout, and the chain stitches
+/// them end to end into one sweep, so a single band runs across the whole
+/// chain instead of restarting at every word. The paragraph lays out every
+/// member before any of them paints.
+class _SweepChain {
+  _SweepChain(int length)
+    : _widths = List.filled(length, null),
+      _points = List.filled(length, null);
+
+  final List<double?> _widths;
+  final List<List<SweepPoint>?> _points;
+  double _band = 0;
+  LineWideSweepConfig _config = LineWideSweepConfig.standard;
+  WordSweep? _sweep;
+
+  void report(
+    int index, {
+    required double width,
+    required List<SweepPoint> points,
+    required double band,
+    required LineWideSweepConfig config,
+  }) {
+    _widths[index] = width;
+    _points[index] = points;
+    _band = band;
+    _config = config;
+    _sweep = null;
+  }
+
+  /// Ink offset of member [index] from the start of the chain.
+  double offsetOf(int index) {
+    var offset = 0.0;
+    for (var i = 0; i < index; i++) {
+      offset += _widths[i] ?? 0;
+    }
+    return offset;
+  }
+
+  /// The chain's sweep, or null until every member has laid out.
+  WordSweep? get sweep {
+    final cached = _sweep;
+    if (cached != null) return cached;
+    final points = <SweepPoint>[];
+    var offset = 0.0;
+    for (var i = 0; i < _widths.length; i++) {
+      final width = _widths[i];
+      final local = _points[i];
+      if (width == null || local == null) return null;
+      for (final p in local) {
+        points.add((u: p.u + offset, time: p.time));
+      }
+      offset += width;
+    }
+    return _sweep = WordSweep(
+      points: points,
+      width: offset,
+      band: _band,
+      config: _config,
+    );
+  }
+}
+
 /// Rich-sync line rendered as one soft highlight band sweeping across the
 /// whole line (the experimental line-wide wipe).
 ///
@@ -305,9 +368,22 @@ class _LineWideLyricState extends State<LineWideLyric>
       });
     }
 
+    final chainOf = List<({_SweepChain chain, int index})?>.filled(
+      _words.length,
+      null,
+    );
+    for (final members in buildLineWideChains(_words, widget.config)) {
+      if (members.length < 2) continue;
+      final chain = _SweepChain(members.length);
+      for (var k = 0; k < members.length; k++) {
+        chainOf[members[k]] = (chain: chain, index: k);
+      }
+    }
+
     final signals = <_WordSignal?>[];
     final children = <InlineSpan>[];
-    for (final word in _words) {
+    for (var i = 0; i < _words.length; i++) {
+      final word = _words[i];
       if (word.isGap) {
         signals.add(null);
         children.add(TextSpan(text: word.text, style: widget.style));
@@ -321,6 +397,8 @@ class _LineWideLyricState extends State<LineWideLyric>
         frame: _frame,
         signal: signal,
         config: widget.config,
+        chain: chainOf[i]?.chain,
+        chainIndex: chainOf[i]?.index ?? 0,
       );
       final reading = word.reading;
       final annotationStyle = widget.annotationStyle;
@@ -417,6 +495,8 @@ class _LineWideWordWidget extends LeafRenderObjectWidget {
     required this.frame,
     required this.signal,
     required this.config,
+    this.chain,
+    this.chainIndex = 0,
   });
 
   final LineWideWord word;
@@ -424,6 +504,8 @@ class _LineWideWordWidget extends LeafRenderObjectWidget {
   final _LineWideFrame frame;
   final Listenable signal;
   final LineWideSweepConfig config;
+  final _SweepChain? chain;
+  final int chainIndex;
 
   TextStyle _effectiveStyle(BuildContext context) {
     var effective = style.inherit
@@ -463,6 +545,8 @@ class _LineWideWordWidget extends LeafRenderObjectWidget {
       frame: frame,
       signal: signal,
       config: config,
+      chain: chain,
+      chainIndex: chainIndex,
     );
   }
 
@@ -484,7 +568,9 @@ class _LineWideWordWidget extends LeafRenderObjectWidget {
       ..textWidthBasis = defaultTextStyle.textWidthBasis
       ..frame = frame
       ..signal = signal
-      ..config = config;
+      ..config = config
+      ..chain = chain
+      ..chainIndex = chainIndex;
   }
 }
 
@@ -565,6 +651,8 @@ class RenderLineWideWord extends RenderBox {
     required this._frame,
     required this._signal,
     this._config = LineWideSweepConfig.standard,
+    this._chain,
+    this._chainIndex = 0,
   });
 
   static const double _far = 1e5;
@@ -639,6 +727,22 @@ class RenderLineWideWord extends RenderBox {
     if (identical(value, _config)) return;
     _config = value;
     _textChanged();
+  }
+
+  /// The chain this word shares its band with, if any. The word reports its
+  /// ink to the chain at layout, so a new chain relays it out.
+  _SweepChain? _chain;
+  set chain(_SweepChain? value) {
+    if (identical(value, _chain)) return;
+    _chain = value;
+    markNeedsLayout();
+  }
+
+  int _chainIndex;
+  set chainIndex(int value) {
+    if (value == _chainIndex) return;
+    _chainIndex = value;
+    markNeedsLayout();
   }
 
   TextPainter? _litPainter;
@@ -870,11 +974,22 @@ class RenderLineWideWord extends RenderBox {
       return width;
     }
 
+    final points = <SweepPoint>[
+      for (final k in _word.knots) (u: uAt(k.offset), time: k.time),
+    ];
+    final band = _config.bandWidthEm * _fontPx;
     final sweep = WordSweep(
-      points: [for (final k in _word.knots) (u: uAt(k.offset), time: k.time)],
+      points: points,
       width: width,
-      band: _config.bandWidthEm * _fontPx,
+      band: band,
       whole: wrapped,
+      config: _config,
+    );
+    _chain?.report(
+      _chainIndex,
+      width: width,
+      points: points,
+      band: band,
       config: _config,
     );
     for (final g in glyphs) {
@@ -912,7 +1027,42 @@ class RenderLineWideWord extends RenderBox {
     if (_frame.reducedMotion) {
       return pos < sweep.start ? SweepPhase.waiting : SweepPhase.lit;
     }
-    return sweep.phaseAt(pos);
+    return _bandAt(sweep, pos).phase;
+  }
+
+  /// The band on this word at [pos], in its own ink coordinates: the front
+  /// and the band's trailing and leading edges. A chained word reads them
+  /// from the chain's sweep, so the band runs on across word boundaries: its
+  /// lead reaches into the next word and its tail stays on the previous one.
+  /// A wrapped word, or one whose chain has not laid out yet, sweeps alone.
+  ({SweepPhase phase, double front, double behind, double ahead}) _bandAt(
+    WordSweep local,
+    Duration pos,
+  ) {
+    final chain = _chain;
+    final shared = local.whole ? null : chain?.sweep;
+    if (chain == null || shared == null) {
+      final front = local.frontAt(pos);
+      return (
+        phase: local.phaseAt(pos),
+        front: front,
+        behind: front - local.halfBand,
+        ahead: front + local.leadFor(front),
+      );
+    }
+    final at = shared.frontAt(pos);
+    final front = at - chain.offsetOf(_chainIndex);
+    final behind = front - shared.halfBand;
+    final ahead = front + shared.leadFor(at);
+    final SweepPhase phase;
+    if (pos < shared.start || ahead <= 0) {
+      phase = SweepPhase.waiting;
+    } else if (behind >= local.width) {
+      phase = SweepPhase.lit;
+    } else {
+      phase = SweepPhase.band;
+    }
+    return (phase: phase, front: front, behind: behind, ahead: ahead);
   }
 
   double _quantizedDim(double h) {
@@ -1089,12 +1239,16 @@ class RenderLineWideWord extends RenderBox {
       return;
     }
     final pos = _frame.position;
-    final phase = _phaseAt(pos);
     final dimAlpha = _quantizedDim(h);
     if (_frame.reducedMotion) {
-      (phase == SweepPhase.lit ? _lit : _dim(dimAlpha)).paint(canvas, offset);
+      (_phaseAt(pos) == SweepPhase.lit ? _lit : _dim(dimAlpha)).paint(
+        canvas,
+        offset,
+      );
       return;
     }
+    final band = _bandAt(sweep, pos);
+    final phase = band.phase;
     if (phase == SweepPhase.waiting) {
       _dim(dimAlpha).paint(canvas, offset);
       return;
@@ -1111,9 +1265,9 @@ class RenderLineWideWord extends RenderBox {
       return;
     }
 
-    final front = sweep.frontAt(pos);
-    final behind = front - sweep.halfBand;
-    final ahead = front + sweep.leadFor(front);
+    final front = band.front;
+    final behind = band.behind;
+    final ahead = band.ahead;
 
     // 2. Dim wherever the band has not fully lit yet.
     _paintRuns(canvas, offset, _dim(dimAlpha), runs, (r) => r.uMax > behind);
@@ -1193,7 +1347,10 @@ class RenderLineWideWord extends RenderBox {
   SweepPhase get debugPhase => _phaseAt(_frame.position);
 
   @visibleForTesting
-  double get debugFront => _sweep?.frontAt(_frame.position) ?? 0;
+  double get debugFront {
+    final sweep = _sweep;
+    return sweep == null ? 0 : _bandAt(sweep, _frame.position).front;
+  }
 
   @visibleForTesting
   double get debugDimAlpha => _quantizedDim(_frame.highlight.clamp(0.0, 1.0));

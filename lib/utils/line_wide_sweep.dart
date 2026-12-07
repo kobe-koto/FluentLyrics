@@ -64,6 +64,10 @@ class LineWideSweepConfig {
   final double dimAlpha = 0.4;
   final int dimAlphaSteps = 50;
 
+  /// Adjacent words share one continuous band when the next starts no later
+  /// than this after the previous one ends. See [buildLineWideChains].
+  final Duration chainGapMax = const Duration(milliseconds: 150);
+
   static const standard = LineWideSweepConfig();
 
   /// How long after its (sanitized) end a word can still change on screen:
@@ -312,6 +316,40 @@ List<LineWideWord> buildLineWideWords({
   }
   addPlain(cursor, text.length);
   return words;
+}
+
+// SECTION: chains
+
+/// Groups the words whose sweeps join into one continuous band, as lists of
+/// word indices in reading order.
+///
+/// Without chains every word starts its band from a hard edge and ends it at
+/// its own last pixel, which stutters across CJK lines where every grapheme
+/// is its own part. A chain carries on across gap words, which have no ink,
+/// and breaks where a word starts before the previous one (out of order) or
+/// more than [LineWideSweepConfig.chainGapMax] after it ends. Gap words
+/// belong to no chain.
+List<List<int>> buildLineWideChains(
+  List<LineWideWord> words, [
+  LineWideSweepConfig config = LineWideSweepConfig.standard,
+]) {
+  final chains = <List<int>>[];
+  LineWideWord? prev;
+  for (var i = 0; i < words.length; i++) {
+    final word = words[i];
+    if (word.isGap) continue;
+    final joins =
+        prev != null &&
+        word.start >= prev.start &&
+        word.start - prev.sanitizedEnd(config) <= config.chainGapMax;
+    if (joins) {
+      chains.last.add(i);
+    } else {
+      chains.add([i]);
+    }
+    prev = word;
+  }
+  return chains;
 }
 
 // SECTION: per-word sweep
@@ -571,15 +609,34 @@ class LineWideTimeline {
     this.config = LineWideSweepConfig.standard,
     this.reducedMotion = false,
   }) : _starts = [for (final w in words) w.start],
-       _settles = [
-         for (final w in words)
-           w.sanitizedEnd(config) +
-               config.settleTail(
-                 isLong: w.isLongNote(config),
-                 duration: w.sanitizedEnd(config) - w.start,
-               ),
-       ],
-       _gaps = [for (final w in words) w.isGap];
+       _settles = [for (final w in words) _ownSettle(w, config)],
+       _gaps = [for (final w in words) w.isGap] {
+    if (reducedMotion) return;
+    // A chained word shares its band with its neighbours: the lead can reach
+    // it once its predecessor starts, and the tail stays on it until the
+    // front has crossed the ink after it. Two graphemes of following ink are
+    // wider than half a band, so their settle bounds the tail.
+    final own = [..._settles];
+    for (final chain in buildLineWideChains(words, config)) {
+      for (var k = 0; k < chain.length; k++) {
+        final i = chain[k];
+        if (k > 0) {
+          final prev = words[chain[k - 1]].start;
+          if (prev < _starts[i]) _starts[i] = prev;
+        }
+        var ink = 0;
+        for (var j = k + 1; j < chain.length && ink < 2; j++) {
+          if (own[chain[j]] > _settles[i]) _settles[i] = own[chain[j]];
+          ink += words[chain[j]].inkGraphemes;
+        }
+      }
+    }
+  }
+
+  static Duration _ownSettle(LineWideWord w, LineWideSweepConfig c) {
+    final end = w.sanitizedEnd(c);
+    return end + c.settleTail(isLong: w.isLongNote(c), duration: end - w.start);
+  }
 
   final LineWideSweepConfig config;
 
