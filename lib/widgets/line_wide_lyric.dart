@@ -542,6 +542,7 @@ class _LineWideWordWidget extends LeafRenderObjectWidget {
           defaultTextStyle.textHeightBehavior ??
           DefaultTextHeightBehavior.maybeOf(context),
       textWidthBasis: defaultTextStyle.textWidthBasis,
+      devicePixelRatio: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1,
       frame: frame,
       signal: signal,
       config: config,
@@ -566,6 +567,7 @@ class _LineWideWordWidget extends LeafRenderObjectWidget {
           defaultTextStyle.textHeightBehavior ??
           DefaultTextHeightBehavior.maybeOf(context)
       ..textWidthBasis = defaultTextStyle.textWidthBasis
+      ..devicePixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1
       ..frame = frame
       ..signal = signal
       ..config = config
@@ -600,10 +602,6 @@ class _Glyph {
   double u0 = 0;
   double u1 = 0;
 
-  /// Clip column, midpoint to midpoint with its visual neighbours.
-  double colL = 0;
-  double colR = 0;
-
   /// When the timed front reaches this grapheme's centre.
   Duration reach = Duration.zero;
 
@@ -611,21 +609,13 @@ class _Glyph {
   Duration slot = Duration.zero;
 }
 
-/// Graphemes drawn with one transform and one clip. A swelling grapheme is
-/// always a run of its own, scaled about its centre on the baseline.
+/// Graphemes drawn with one transform. A swelling grapheme is always a run of
+/// its own, scaled about its centre on the baseline.
 class _Run {
-  _Run(
-    this.colL,
-    this.colR,
-    this.dy,
-    this.scale,
-    this.cx,
-    this.uMin,
-    this.uMax,
-  );
+  _Run(this.dy, this.scale, this.cx, this.uMin, this.uMax);
 
-  final double colL;
-  double colR;
+  /// The run's ink graphemes, each drawn whole by its own painter.
+  final List<_Glyph> glyphs = [];
   final double dy;
   final double scale;
   final double cx;
@@ -648,6 +638,7 @@ class RenderLineWideWord extends RenderBox {
     this._locale,
     this._textHeightBehavior,
     this._textWidthBasis = TextWidthBasis.parent,
+    this._devicePixelRatio = 1,
     required this._frame,
     required this._signal,
     this._config = LineWideSweepConfig.standard,
@@ -706,6 +697,17 @@ class RenderLineWideWord extends RenderBox {
     _textChanged();
   }
 
+  /// Physical pixels per logical pixel. A settled lift is rounded to whole
+  /// physical pixels, and only a lift off that grid is drawn unsnapped.
+  double _devicePixelRatio;
+  set devicePixelRatio(double value) {
+    if (value == _devicePixelRatio) return;
+    _devicePixelRatio = value;
+    markNeedsPaint();
+  }
+
+  double get _dpr => _devicePixelRatio > 0 ? _devicePixelRatio : 1;
+
   _LineWideFrame _frame;
   set frame(_LineWideFrame value) {
     if (identical(value, _frame)) return;
@@ -750,6 +752,13 @@ class RenderLineWideWord extends RenderBox {
   TextPainter? _dimPainter;
   double _dimPainterAlpha = -1;
 
+  /// Per-grapheme painters, lit and dimmed, indexed like [_glyphs]. Built only
+  /// while the word draws in more than one run, and released once it is drawn
+  /// in one piece again. See [_glyphPainter].
+  List<TextPainter?> _litGlyphs = const [];
+  List<TextPainter?> _dimGlyphs = const [];
+  double _dimGlyphsAlpha = -1;
+
   List<_Glyph> _glyphs = const [];
 
   /// [_glyphs] in left-to-right order.
@@ -789,6 +798,17 @@ class RenderLineWideWord extends RenderBox {
     _dimPainter?.dispose();
     _dimPainter = null;
     _dimPainterAlpha = -1;
+    _disposeGlyphPainters();
+  }
+
+  void _disposeGlyphPainters() {
+    if (_litGlyphs.isEmpty && _dimGlyphs.isEmpty) return;
+    for (final painter in [..._litGlyphs, ..._dimGlyphs]) {
+      painter?.dispose();
+    }
+    _litGlyphs = const [];
+    _dimGlyphs = const [];
+    _dimGlyphsAlpha = -1;
   }
 
   TextPainter _makePainter(TextStyle style) => TextPainter(
@@ -816,6 +836,54 @@ class RenderLineWideWord extends RenderBox {
       _dimPainterAlpha = alpha;
     }
     return _dimPainter!..layout(maxWidth: _maxWidth);
+  }
+
+  /// Grapheme [g] alone, lit or dimmed to [dim]: the whole word in one
+  /// paragraph with every other grapheme transparent. Only colour changes
+  /// across the spans, so the word shapes, kerns and wraps exactly as in
+  /// [_lit], and the transparent glyphs are dropped when the picture is
+  /// recorded.
+  TextPainter _glyphPainter(_Glyph g, double? dim) {
+    final i = _glyphs.indexOf(g);
+    if (dim != null && dim != _dimGlyphsAlpha) {
+      for (final painter in _dimGlyphs) {
+        painter?.dispose();
+      }
+      _dimGlyphs = const [];
+      _dimGlyphsAlpha = dim;
+    }
+    var cache = dim == null ? _litGlyphs : _dimGlyphs;
+    if (cache.length != _glyphs.length) {
+      cache = List.filled(_glyphs.length, null);
+      dim == null ? _litGlyphs = cache : _dimGlyphs = cache;
+    }
+    final cached = cache[i];
+    if (cached != null) return cached;
+    final color = _baseColor;
+    final style = dim == null
+        ? _style
+        : _style.copyWith(color: color.withValues(alpha: color.a * dim));
+    const clear = TextStyle(color: Color(0x00000000));
+    final text = _word.text;
+    return cache[i] = TextPainter(
+      text: TextSpan(
+        style: style,
+        locale: _locale,
+        children: [
+          if (g.start > 0)
+            TextSpan(text: text.substring(0, g.start), style: clear),
+          TextSpan(text: text.substring(g.start, g.end)),
+          if (g.end < text.length)
+            TextSpan(text: text.substring(g.end), style: clear),
+        ],
+      ),
+      textAlign: TextAlign.left,
+      textDirection: _textDirection,
+      textScaler: _textScaler,
+      locale: _locale,
+      textHeightBehavior: _textHeightBehavior,
+      textWidthBasis: _textWidthBasis,
+    )..layout(maxWidth: _maxWidth);
   }
 
   @override
@@ -957,12 +1025,6 @@ class RenderLineWideWord extends RenderBox {
 
     final visual = [...glyphs]
       ..sort((a, b) => (a.x0 + a.x1).compareTo(b.x0 + b.x1));
-    for (var i = 0; i < visual.length; i++) {
-      visual[i].colL = i == 0 ? -_far : (visual[i - 1].x1 + visual[i].x0) / 2;
-      visual[i].colR = i == visual.length - 1
-          ? _far
-          : (visual[i].x1 + visual[i + 1].x0) / 2;
-    }
 
     double uAt(int at) {
       for (final g in glyphs) {
@@ -1086,82 +1148,121 @@ class RenderLineWideWord extends RenderBox {
     final e = _longAmount > 0
         ? _longAmount * sweep.emphasisAt(pos, g.reach, g.slot) * h
         : 0.0;
-    final rise = _config.liftEm * lift * h + _config.emphasisLiftEm * e;
-    final dy = (-rise * _fontPx * 16).round() / 16;
+    final dpr = _dpr;
+    // The full lift is whole physical pixels, so a settled grapheme is drawn
+    // snapped and as sharp as unlifted text. See [_unsnapSkew].
+    final full = (_config.liftEm * _fontPx * dpr).round() / dpr;
+    final rise = full * lift * h + _config.emphasisLiftEm * e * _fontPx;
+    final dy = -(rise * dpr * 16).round() / (16 * dpr);
     final scale = 1 + (_config.emphasisScale * e * 400).round() / 400;
     // The spring overshoots a little on the way up; the glow does not.
     return (dy: dy, scale: scale, glow: e.clamp(0.0, 1.0));
   }
 
-  /// Groups graphemes, in visual order, into runs that share one transform.
-  /// A swelling grapheme is always a run of its own. Whitespace joins
-  /// whichever run it sits next to.
+  /// Groups ink graphemes, in visual order, into runs that share one
+  /// transform. A swelling grapheme is always a run of its own. Whitespace
+  /// has no ink and belongs to no run.
   List<_Run> _runs(Duration pos, double h) {
     final runs = <_Run>[];
-    double? pendingL;
     for (final g in _visual) {
-      if (!g.ink) {
-        if (runs.isEmpty) {
-          pendingL ??= g.colL;
-        } else {
-          runs.last.colR = g.colR;
-        }
-        continue;
-      }
+      if (!g.ink) continue;
       final s = _glyphState(g, pos, h);
       final last = runs.isEmpty ? null : runs.last;
       if (last != null && last.scale == 1 && s.scale == 1 && last.dy == s.dy) {
         last
-          ..colR = g.colR
+          ..glyphs.add(g)
           ..uMin = math.min(last.uMin, g.u0)
           ..uMax = math.max(last.uMax, g.u1);
         continue;
       }
       runs.add(
-        _Run(
-          pendingL ?? g.colL,
-          g.colR,
-          s.dy,
-          s.scale,
-          (g.x0 + g.x1) / 2,
-          g.u0,
-          g.u1,
-        ),
+        _Run(s.dy, s.scale, (g.x0 + g.x1) / 2, g.u0, g.u1)..glyphs.add(g),
       );
-      pendingL = null;
     }
-    if (runs.isEmpty) runs.add(_Run(-_far, _far, 0, 1, 0, 0, 0));
+    if (runs.isEmpty) runs.add(_Run(0, 1, 0, 0, 0));
     return runs;
   }
 
+  /// Impeller draws text under a translate-and-scale transform on whole
+  /// physical pixels with nearest sampling, so a lift would climb a pixel at a
+  /// time. Any skew takes the glyphs off that path: they are placed exactly
+  /// and sampled bilinearly. This one moves ink by under 0.001px. Only a run
+  /// in motion uses it; a settled one is back on the pixel grid and is drawn
+  /// snapped like plain text.
+  static const double _unsnapSkew = 1e-5;
+
+  /// Whether [run] sits off the physical pixel grid or is swelling.
+  bool _inMotion(_Run run) {
+    if (run.scale != 1) return true;
+    final px = run.dy * _dpr;
+    return (px - px.roundToDouble()).abs() > 1e-6;
+  }
+
+  /// [_snapOffset] for this paint, or 0 when no run is in motion.
+  double _snap = 0;
+
+  /// How far the engine moves this word's glyphs when it snaps them to the
+  /// physical pixel grid, in the word's own units. The paragraph draws its
+  /// glyphs on the baseline rounded to a whole logical pixel, and Impeller
+  /// rounds that to a whole physical pixel (`floor(y + 0.5)` both times). A
+  /// run in motion is drawn exactly, so shifted by this its path starts and
+  /// ends on the snapped text instead of jumping up to half a pixel as it
+  /// leaves or rejoins the grid.
+  double _snapOffset() {
+    final m = getTransformTo(null);
+    final sy = m.entry(1, 1);
+    // Anything but a translate and scale is drawn unsnapped anyway.
+    if (sy == 0 || m.entry(0, 1) != 0 || m.entry(1, 0) != 0) return 0;
+    final baseline = (_baselineY + 0.5).floorToDouble();
+    final y = (sy * baseline + m.entry(1, 3)) * _dpr;
+    return ((y + 0.5).floorToDouble() - y) / (sy * _dpr);
+  }
+
+  /// Where [run] is drawn, down from its place in the word.
+  double _drawnDy(_Run run) => _inMotion(run) ? run.dy + _snap : run.dy;
+
+  /// Paints [runs] lit, or dimmed to [dim]. A word in one piece is one
+  /// paragraph draw. Otherwise each run draws its graphemes whole, so ink that
+  /// reaches past a grapheme's advance (the arm of a kerned 'Y' over its 'o')
+  /// moves with its own grapheme instead of being cut at a column edge.
   void _paintRuns(
     Canvas canvas,
     Offset offset,
-    TextPainter painter,
+    double? dim,
     List<_Run> runs,
     bool Function(_Run run) include,
   ) {
     if (runs.length == 1 && runs.first.scale == 1) {
       final run = runs.first;
-      if (include(run)) painter.paint(canvas, offset.translate(0, run.dy));
+      if (!include(run)) return;
+      final painter = dim == null ? _lit : _dim(dim);
+      if (!_inMotion(run)) {
+        painter.paint(canvas, offset.translate(0, run.dy));
+        return;
+      }
+      canvas
+        ..save()
+        ..translate(offset.dx, offset.dy + _drawnDy(run))
+        ..skew(_unsnapSkew, 0);
+      painter.paint(canvas, Offset.zero);
+      canvas.restore();
       return;
     }
     for (final run in runs) {
       if (!include(run)) continue;
       canvas
         ..save()
-        ..translate(offset.dx, offset.dy + run.dy);
+        ..translate(offset.dx, offset.dy + _drawnDy(run));
       if (run.scale != 1) {
         canvas
           ..translate(run.cx, _baselineY)
           ..scale(run.scale)
           ..translate(-run.cx, -_baselineY);
       }
-      canvas..clipRect(
-        Rect.fromLTRB(run.colL, -_far, run.colR, _far),
-        doAntiAlias: false,
-      );
-      painter.paint(canvas, Offset.zero);
+      if (_inMotion(run)) canvas.skew(_unsnapSkew, 0);
+      for (final g in run.glyphs) {
+        _glyphPainter(g, dim).paint(canvas, Offset.zero);
+      }
       canvas.restore();
     }
   }
@@ -1211,10 +1312,9 @@ class RenderLineWideWord extends RenderBox {
           inner: ui.ImageFilter.dilate(radiusX: spread, radiusY: spread),
         ),
     );
-    _paintRuns(canvas, offset, _lit, runs, (_) => true);
+    _paintRuns(canvas, offset, null, runs, (_) => true);
     canvas
-      ..drawRect(
-        rect,
+      ..drawPaint(
         Paint()
           ..blendMode = BlendMode.dstIn
           ..shader = ui.Gradient.linear(
@@ -1235,12 +1335,14 @@ class RenderLineWideWord extends RenderBox {
     final sweep = _sweep;
     debugRunCount = 1;
     if (h <= 0 || sweep == null) {
+      _disposeGlyphPainters();
       _lit.paint(canvas, offset);
       return;
     }
     final pos = _frame.position;
     final dimAlpha = _quantizedDim(h);
     if (_frame.reducedMotion) {
+      _disposeGlyphPainters();
       (_phaseAt(pos) == SweepPhase.lit ? _lit : _dim(dimAlpha)).paint(
         canvas,
         offset,
@@ -1250,18 +1352,21 @@ class RenderLineWideWord extends RenderBox {
     final band = _bandAt(sweep, pos);
     final phase = band.phase;
     if (phase == SweepPhase.waiting) {
+      _disposeGlyphPainters();
       _dim(dimAlpha).paint(canvas, offset);
       return;
     }
 
     final runs = _runs(pos, h);
     debugRunCount = runs.length;
+    if (runs.length == 1 && runs.first.scale == 1) _disposeGlyphPainters();
+    _snap = runs.any(_inMotion) ? _snapOffset() : 0;
 
     // 1. Glow under everything.
     if (_longAmount > 0) _paintGlow(canvas, offset, runs, pos, h);
 
     if (phase == SweepPhase.lit) {
-      _paintRuns(canvas, offset, _lit, runs, (_) => true);
+      _paintRuns(canvas, offset, null, runs, (_) => true);
       return;
     }
 
@@ -1270,7 +1375,7 @@ class RenderLineWideWord extends RenderBox {
     final ahead = band.ahead;
 
     // 2. Dim wherever the band has not fully lit yet.
-    _paintRuns(canvas, offset, _dim(dimAlpha), runs, (r) => r.uMax > behind);
+    _paintRuns(canvas, offset, dimAlpha, runs, (r) => r.uMax > behind);
 
     final xs = _xAt(behind);
     final xm = _xAt(front);
@@ -1286,7 +1391,7 @@ class RenderLineWideWord extends RenderBox {
               ? Rect.fromLTRB(-_far, -_far, offset.dx + xs + 2, _far)
               : Rect.fromLTRB(offset.dx + xs - 2, -_far, _far, _far),
         );
-      _paintRuns(canvas, offset, _lit, runs, (r) => r.uMin < behind);
+      _paintRuns(canvas, offset, null, runs, (r) => r.uMin < behind);
       canvas.restore();
     }
 
@@ -1305,14 +1410,17 @@ class RenderLineWideWord extends RenderBox {
     _paintRuns(
       canvas,
       offset,
-      _lit,
+      null,
       runs,
       (r) => r.uMax > behind && r.uMin < ahead,
     );
     final mid = ((xm - xs) / (xe - xs)).clamp(0.0, 1.0);
+    // Mask the whole layer, not just [bounds]: the layer is rounded out to
+    // whole pixels, and a rect over only its fractional bounds leaves the edge
+    // column unmasked, a thin full-white line where the band should fade out.
+    // The gradient clamps, so past the band the text stays clear.
     canvas
-      ..drawRect(
-        bounds,
+      ..drawPaint(
         Paint()
           ..blendMode = BlendMode.dstIn
           ..shader = ui.Gradient.linear(
@@ -1361,6 +1469,10 @@ class RenderLineWideWord extends RenderBox {
   /// Pivot of the long-note swell; equals the alphabetic baseline.
   @visibleForTesting
   double get debugScalePivotY => _baselineY;
+
+  /// Shift that puts a moving run's baseline on the engine's snapped one.
+  @visibleForTesting
+  double get debugSnapOffset => _snapOffset();
 
   ({double dy, double scale, double glow}) _debugState(int grapheme) =>
       _glyphState(

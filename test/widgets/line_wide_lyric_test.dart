@@ -30,30 +30,38 @@ Widget harness({
   String? text,
   List<FuriganaAnnotation>? annotations,
   bool disableAnimations = false,
+  double devicePixelRatio = 1,
+  double top = 0,
 }) {
   final effectiveParts = parts ?? _threeWords;
   return MediaQuery(
-    data: MediaQueryData(disableAnimations: disableAnimations),
+    data: MediaQueryData(
+      disableAnimations: disableAnimations,
+      devicePixelRatio: devicePixelRatio,
+    ),
     child: Directionality(
       textDirection: TextDirection.ltr,
       child: Align(
         alignment: Alignment.topLeft,
-        child: LineWideLyric(
-          text: text ?? effectiveParts.map((p) => p.text).join(),
-          parts: effectiveParts,
-          annotations: annotations,
-          style: const TextStyle(
-            fontSize: 36,
-            color: Color(0xFFFFFFFF),
-            height: 1.2,
+        child: Padding(
+          padding: EdgeInsets.only(top: top),
+          child: LineWideLyric(
+            text: text ?? effectiveParts.map((p) => p.text).join(),
+            parts: effectiveParts,
+            annotations: annotations,
+            style: const TextStyle(
+              fontSize: 36,
+              color: Color(0xFFFFFFFF),
+              height: 1.2,
+            ),
+            annotationStyle: annotations == null
+                ? null
+                : const TextStyle(fontSize: 15, color: Color(0x99FFFFFF)),
+            adjustedPosition: position,
+            isPlaying: isPlaying,
+            resyncGeneration: generation,
+            isHighlighted: isHighlighted,
           ),
-          annotationStyle: annotations == null
-              ? null
-              : const TextStyle(fontSize: 15, color: Color(0x99FFFFFF)),
-          adjustedPosition: position,
-          isPlaying: isPlaying,
-          resyncGeneration: generation,
-          isHighlighted: isHighlighted,
         ),
       ),
     ),
@@ -326,7 +334,8 @@ void main() {
   });
 
   group('lift', () {
-    // 'one' graphemes are reached at 50, 150 and 250ms; full lift is 1.8px.
+    // 'one' graphemes are reached at 50, 150 and 250ms; full lift is 0.05em,
+    // 1.8px, which settles on 2 whole physical pixels at the harness's DPR 1.
     testWidgets('each grapheme lifts after the front reaches it', (
       tester,
     ) async {
@@ -341,7 +350,7 @@ void main() {
       expect(b, lessThan(c));
       expect(c, 0);
       await tester.pumpWidget(harness(position: ms(500), isPlaying: false));
-      expect(one.debugLiftOf(0), closeTo(-1.8, 0.07));
+      expect(one.debugLiftOf(0), -2);
     });
 
     testWidgets('a settled word is one run with no clip', (tester) async {
@@ -349,7 +358,7 @@ void main() {
       final one = wordOf(tester, 'one ');
       expect(one, paintsExactlyCountTimes(#clipRect, 0));
       expect(one.debugRunCount, 1);
-      expect(one.debugLiftOf(2), closeTo(-1.8, 0.07));
+      expect(one.debugLiftOf(2), -2);
     });
 
     testWidgets('lift eases down with the row after the highlight is lost', (
@@ -382,7 +391,63 @@ void main() {
       await tester.pump(ms(16));
       expect(one.debugLiftOf(0), greaterThan(-1.0));
       await tester.pump(ms(600));
-      expect(one.debugLiftOf(0), closeTo(-1.8, 0.07));
+      expect(one.debugLiftOf(0), -2);
+    });
+
+    testWidgets('a settled lift lands on whole physical pixels', (
+      tester,
+    ) async {
+      for (final dpr in [1.0, 1.25, 2.0, 2.75, 3.0]) {
+        await tester.pumpWidget(
+          harness(position: ms(2000), isPlaying: false, devicePixelRatio: dpr),
+        );
+        final one = wordOf(tester, 'one ');
+        final px = one.debugLiftOf(0) * dpr;
+        expect(px, closeTo(px.roundToDouble(), 1e-9), reason: 'dpr $dpr');
+        expect(one.debugLiftOf(0), closeTo(-1.8, 0.5 / dpr));
+        expect(one, paintsExactlyCountTimes(#skew, 0));
+      }
+    });
+
+    testWidgets('a lift in motion starts and ends on the snapped baseline', (
+      tester,
+    ) async {
+      for (final (dpr, top) in [
+        (1.0, 0.3),
+        (1.0, 0.7),
+        (1.25, 0.1),
+        (3.0, 0.5),
+      ]) {
+        await tester.pumpWidget(
+          harness(
+            position: ms(200),
+            isPlaying: false,
+            devicePixelRatio: dpr,
+            top: top,
+          ),
+        );
+        final one = wordOf(tester, 'one ');
+        final snap = one.debugSnapOffset;
+        // The paragraph draws on its baseline rounded to a logical pixel.
+        final baseline = (one.debugScalePivotY + 0.5).floorToDouble();
+        final y = (one.localToGlobal(Offset(0, baseline)).dy + snap) * dpr;
+        expect(y, closeTo(y.roundToDouble(), 1e-9), reason: 'dpr $dpr');
+        expect(snap.abs(), lessThanOrEqualTo(0.5 / dpr + 1e-9));
+      }
+    });
+
+    testWidgets('only a lift in motion is drawn off the pixel grid', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(position: ms(40), isPlaying: false));
+      final one = wordOf(tester, 'one ');
+      expect(one, paintsExactlyCountTimes(#skew, 0));
+      await tester.pumpWidget(harness(position: ms(200), isPlaying: false));
+      expect(one.debugLiftOf(0), lessThan(0));
+      expect(one.debugLiftOf(0), greaterThan(-2));
+      expect(one, isNot(paintsExactlyCountTimes(#skew, 0)));
+      await tester.pumpWidget(harness(position: ms(2000), isPlaying: false));
+      expect(one, paintsExactlyCountTimes(#skew, 0));
     });
 
     testWidgets('reduced motion does not lift', (tester) async {
@@ -448,7 +513,7 @@ void main() {
       for (final g in [0, 1]) {
         expect(long.debugScaleOf(g), 1);
         expect(long.debugGlowOf(g), 0);
-        expect(long.debugLiftOf(g), closeTo(-1.8, 0.07));
+        expect(long.debugLiftOf(g), -2);
       }
       // The ticker stops at the timeline's conservative tail.
       final settle =
@@ -465,6 +530,7 @@ void main() {
       );
       final long = wordOf(tester, 'ああ');
       expect(long.debugScaleOf(0), greaterThan(1));
+      expect(long, isNot(paintsExactlyCountTimes(#skew, 0)));
       expect(long.debugScalePivotY, _actualBaseline(long));
       expect(long.debugScalePivotY, greaterThan(long.size.height / 2));
     });
