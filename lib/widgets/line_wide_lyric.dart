@@ -576,6 +576,46 @@ class _LineWideWordWidget extends LeafRenderObjectWidget {
   }
 }
 
+/// Where Impeller's snapping path draws a glyph whose origin is at device x
+/// [x]: the origin floored, plus the quarter pixel baked into its bitmap.
+@visibleForTesting
+double lineWideSnappedX(double x) {
+  final shifted = x + 0.125;
+  final whole = shifted.floorToDouble();
+  return whole + ((shifted - whole) * 4).floorToDouble() / 4;
+}
+
+/// The device x to place a glyph origin at, off Impeller's snapping path, so
+/// that the glyph lands on [x].
+///
+/// Impeller rasterizes a glyph with the quarter pixel of its origin's x baked
+/// into the bitmap (`floor(4 * frac(x + 1/8)) / 4`). Under a translate and
+/// scale it floors the origin, so that quarter is the only fraction. Under
+/// any other transform it places the bitmap at the exact origin, so the
+/// quarter is counted twice and the glyph sits up to 3/4 px right of [x]. This
+/// picks an origin whose own quarter makes up the difference: exact within
+/// 1/8 px of a half-pixel step, otherwise within 1/8 px.
+@visibleForTesting
+double lineWideUnbakedX(double x) {
+  // Keep clear of bucket edges; the engine computes them in single precision.
+  const half = 0.125 - 1e-3;
+  var best = x;
+  var bestErr = double.infinity;
+  for (var q = 0; q < 4; q++) {
+    final c = q / 4;
+    // Origins in bucket c are within 1/8 px of n + c, and draw at origin + c.
+    final want = x - c;
+    final centre = (want - c).roundToDouble() + c;
+    final origin = want.clamp(centre - half, centre + half);
+    final err = (origin - want).abs();
+    if (err < bestErr) {
+      bestErr = err;
+      best = origin;
+    }
+  }
+  return best;
+}
+
 /// Layout of one grapheme inside a word, in the word's own coordinates.
 class _Glyph {
   _Glyph({
@@ -1201,6 +1241,11 @@ class RenderLineWideWord extends RenderBox {
   /// [_snapOffset] for this paint, or 0 when no run is in motion.
   double _snap = 0;
 
+  /// Maps the word's own x to device pixels for this paint. Set only while a
+  /// run is in motion; see [_unbakeDx].
+  double _deviceSx = 1;
+  double _deviceTx = 0;
+
   /// How far the engine moves this word's glyphs when it snaps them to the
   /// physical pixel grid, in the word's own units. The paragraph draws its
   /// glyphs on the baseline rounded to a whole logical pixel, and Impeller
@@ -1221,8 +1266,20 @@ class RenderLineWideWord extends RenderBox {
   /// Where [run] is drawn, down from its place in the word.
   double _drawnDy(_Run run) => _inMotion(run) ? run.dy + _snap : run.dy;
 
-  /// Paints [runs] lit, or dimmed to [dim]. A word in one piece is one
-  /// paragraph draw. Otherwise each run draws its graphemes whole, so ink that
+  /// Horizontal shift, in the moving [run]'s own units, that puts grapheme
+  /// [g] where it belongs. A swelling grapheme goes to its true x. One that
+  /// only lifts goes to the x it is snapped to once settled, so it does not
+  /// step sideways as it lands. See [lineWideUnbakedX].
+  double _unbakeDx(_Glyph g, _Run run) {
+    final sx = _deviceSx * run.scale;
+    if (sx <= 0) return 0;
+    final x = _deviceSx * (run.cx + (g.x0 - run.cx) * run.scale) + _deviceTx;
+    final target = run.scale == 1 ? lineWideSnappedX(x) : x;
+    return (lineWideUnbakedX(target) - x) / sx;
+  }
+
+  /// Paints [runs] lit, or dimmed to [dim]. A settled word in one piece is
+  /// one paragraph draw. Otherwise each run draws its graphemes whole, so ink that
   /// reaches past a grapheme's advance (the arm of a kerned 'Y' over its 'o')
   /// moves with its own grapheme instead of being cut at a column edge.
   void _paintRuns(
@@ -1232,20 +1289,14 @@ class RenderLineWideWord extends RenderBox {
     List<_Run> runs,
     bool Function(_Run run) include,
   ) {
-    if (runs.length == 1 && runs.first.scale == 1) {
+    if (runs.length == 1 && !_inMotion(runs.first)) {
       final run = runs.first;
-      if (!include(run)) return;
-      final painter = dim == null ? _lit : _dim(dim);
-      if (!_inMotion(run)) {
-        painter.paint(canvas, offset.translate(0, run.dy));
-        return;
+      if (include(run)) {
+        (dim == null ? _lit : _dim(dim)).paint(
+          canvas,
+          offset.translate(0, run.dy),
+        );
       }
-      canvas
-        ..save()
-        ..translate(offset.dx, offset.dy + _drawnDy(run))
-        ..skew(_unsnapSkew, 0);
-      painter.paint(canvas, Offset.zero);
-      canvas.restore();
       return;
     }
     for (final run in runs) {
@@ -1259,9 +1310,11 @@ class RenderLineWideWord extends RenderBox {
           ..scale(run.scale)
           ..translate(-run.cx, -_baselineY);
       }
-      if (_inMotion(run)) canvas.skew(_unsnapSkew, 0);
+      final moving = _inMotion(run);
+      if (moving) canvas.skew(_unsnapSkew, 0);
       for (final g in run.glyphs) {
-        _glyphPainter(g, dim).paint(canvas, Offset.zero);
+        final dx = moving ? _unbakeDx(g, run) : 0.0;
+        _glyphPainter(g, dim).paint(canvas, Offset(dx, 0));
       }
       canvas.restore();
     }
@@ -1359,8 +1412,15 @@ class RenderLineWideWord extends RenderBox {
 
     final runs = _runs(pos, h);
     debugRunCount = runs.length;
-    if (runs.length == 1 && runs.first.scale == 1) _disposeGlyphPainters();
-    _snap = runs.any(_inMotion) ? _snapOffset() : 0;
+    if (runs.length == 1 && !_inMotion(runs.first)) _disposeGlyphPainters();
+    if (runs.any(_inMotion)) {
+      _snap = _snapOffset();
+      final m = getTransformTo(null);
+      _deviceSx = m.entry(0, 0) * _dpr;
+      _deviceTx = m.entry(0, 3) * _dpr;
+    } else {
+      _snap = 0;
+    }
 
     // 1. Glow under everything.
     if (_longAmount > 0) _paintGlow(canvas, offset, runs, pos, h);

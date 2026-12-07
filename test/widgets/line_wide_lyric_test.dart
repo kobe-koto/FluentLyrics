@@ -673,6 +673,28 @@ void main() {
       expect(wordOf(tester, '空').debugPhase, SweepPhase.waiting);
     });
   });
+
+  test('an unsnapped glyph lands on its x despite the baked quarter', () {
+    double bucket(double x) {
+      final f = x + 0.125 - (x + 0.125).floorToDouble();
+      return (f * 4).floorToDouble() / 4;
+    }
+
+    for (var i = 0; i <= 200; i++) {
+      final x = 10 + i / 100;
+      final origin = lineWideUnbakedX(x);
+      expect(origin + bucket(origin), closeTo(x, 0.126), reason: 'x $x');
+    }
+  });
+
+  test('a lifting glyph keeps the x it will settle on', () {
+    for (var i = 0; i <= 200; i++) {
+      final x = 10 + i / 100;
+      final snapped = lineWideSnappedX(x);
+      expect(snapped, closeTo(x, 0.126), reason: 'x $x');
+      expect(lineWideSnappedX(snapped), snapped, reason: 'x $x');
+    }
+  });
 }
 
 /// Reads a laid-out box's baseline outside its parent's layout.
