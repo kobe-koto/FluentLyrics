@@ -13,6 +13,7 @@ import '../services/lyrics_service.dart';
 import '../services/settings_service.dart';
 import '../services/pref_setting.dart';
 import '../services/secret_store.dart';
+import '../services/providers/llm_line_protocol.dart';
 import '../services/providers/lyrics_cache_service.dart';
 import '../services/kanji_reading_dictionary.dart';
 import '../utils/app_logger.dart';
@@ -100,6 +101,12 @@ class LyricsProvider with ChangeNotifier {
   List<LyricsResult> _translationCandidates = [];
   int _translationRequestVersion = 0;
   LyricsRequestScope? _translationScope;
+
+  /// Streamed LLM preview currently shown as [_translationResult], if any,
+  /// and the request version that produced it. Never cached, never a
+  /// candidate, and always dropped once its request ends or is invalidated.
+  LyricsResult? _partialTranslation;
+  int _partialTranslationVersion = 0;
 
   MediaControlAbility _controlAbility = MediaControlAbility.none();
   DateTime? _playbackToggleLockedUntil;
@@ -334,10 +341,37 @@ class LyricsProvider with ChangeNotifier {
 
   void _clearTranslationState({bool clearCandidates = true}) {
     _translationResult = null;
+    _partialTranslation = null;
+    _partialTranslationVersion = 0;
     _display.invalidateAlignment();
     if (clearCandidates) {
       _translationCandidates = [];
     }
+  }
+
+  /// Drops a streamed preview while it is still the displayed translation.
+  /// [requestVersion] limits the drop to the request that produced it, so a
+  /// superseded request cannot clear a preview that replaced its own. Pass no
+  /// version to drop whatever is displayed (a version bump). [restore] is
+  /// shown again when it still matches the current lyrics; otherwise the
+  /// translation is cleared.
+  void _dropPartialTranslation({int? requestVersion, LyricsResult? restore}) {
+    final partial = _partialTranslation;
+    if (partial == null) return;
+    if (requestVersion != null &&
+        requestVersion != _partialTranslationVersion) {
+      return;
+    }
+    _partialTranslation = null;
+    _partialTranslationVersion = 0;
+    if (!identical(_translationResult, partial)) return;
+    _translationResult =
+        restore != null && _translationMatchesCurrentLyricsProvider(restore)
+        ? restore
+        : null;
+    _display.invalidateAlignment();
+    _updateCurrentIndex();
+    _notify();
   }
 
   void _invalidateTranslationRequests({bool clearCandidates = true}) {
@@ -1522,6 +1556,9 @@ class LyricsProvider with ChangeNotifier {
 
     _lyricsResult = result;
     _translationRequestVersion++;
+    // A streamed preview belongs to the previous lyrics; it must not stay on
+    // screen as this candidate's translation.
+    _dropPartialTranslation();
     _display.invalidateAlignment();
     _updateCurrentIndex();
     notifyListeners();
@@ -1582,6 +1619,7 @@ class LyricsProvider with ChangeNotifier {
       sourceProvider: _lyricsResult.sourceProvider,
     );
     _translationRequestVersion++;
+    _dropPartialTranslation();
     _translationResult = taggedCandidate;
     _display.invalidateAlignment(); // Invalidate alignment cache.
     _updateCurrentIndex();

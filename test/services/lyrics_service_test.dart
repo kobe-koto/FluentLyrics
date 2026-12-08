@@ -152,6 +152,36 @@ class _FakeTranslationSource extends LyricsSource {
   }
 }
 
+class _StreamingTranslationSource extends LyricsSource {
+  @override
+  LyricProviderType get type => LyricProviderType.llm;
+
+  @override
+  Future<LyricsResult> fetchLyrics(LyricsFetchRequest request) async {
+    return LyricsResult.empty();
+  }
+
+  @override
+  bool checkTranslationSupport(String language) => true;
+
+  @override
+  Future<LyricsResult> fetchTranslation(
+    LyricsTranslationRequest request,
+  ) async {
+    request.onLines?.call({1: 'partial'});
+    return LyricsResult(
+      lyrics: const [],
+      source: 'LLM Translation',
+      translation: true,
+      language: request.targetLanguage,
+      translationProvider: 'LLM Translation',
+      rawTranslation: const [
+        {'original': 'hello', 'translated': 'final'},
+      ],
+    );
+  }
+}
+
 void main() {
   Lyric lyric(String text, int seconds) {
     return Lyric(
@@ -159,6 +189,56 @@ void main() {
       text: text,
     );
   }
+
+  test(
+    'fetchTranslation forwards streamed lines without caching them',
+    () async {
+      final cache = _FakeLyricsCacheService({});
+      final service = LyricsService(
+        settingsService: _FakeSettingsService(
+          cacheEnabled: true,
+          priority: const [LyricProviderType.llm],
+        ),
+        cacheService: cache,
+        sourceRegistry: LyricsSourceRegistry(
+          sources: [_StreamingTranslationSource()],
+        ),
+      );
+      final partials = <String>[];
+      final candidates = <String>[];
+
+      final results = await service
+          .fetchTranslation(
+            bestResult: LyricsResult(
+              lyrics: [lyric('hello', 1)],
+              source: 'lyrics',
+            ),
+            title: 'Song',
+            artist: const ['Artist'],
+            album: 'Album',
+            durationSeconds: 120,
+            skipCacheLookup: true,
+            onTranslationCandidate: (c) =>
+                candidates.add(c.rawTranslation!.first['translated']!),
+            onTranslationLines: (language, lines) =>
+                partials.add('$language:${lines[1]}'),
+          )
+          .toList();
+
+      expect(partials, ['zht:partial']);
+      expect(candidates, ['final']);
+      expect(results.single.rawTranslation!.first['translated'], 'final');
+      expect(
+        cache
+            .cachedTranslations
+            .values
+            .single
+            .rawTranslation!
+            .first['translated'],
+        'final',
+      );
+    },
+  );
 
   test('fetchTranslation uses provider priority for online results', () async {
     final service = LyricsService(

@@ -44,12 +44,18 @@ class LyricsTranslationRequest {
     required this.targetLanguage,
     required this.translationBias,
     this.scope,
+    this.onLines,
   });
 
   final GeneralTranslationRequestData data;
   final String targetLanguage;
   final int translationBias;
   final LyricsRequestScope? scope;
+
+  /// Translated lines reported while the reply is still streaming, keyed by
+  /// the request's `line_<N>` number. Preview only; the returned result is
+  /// authoritative. Only the LLM source calls it.
+  final void Function(Map<int, String> lines)? onLines;
 }
 
 /// Timing granularity a source can return. Word- and syllable-level timing
@@ -493,6 +499,7 @@ class LlmLyricsSource extends LyricsSource {
       request.data,
       request.targetLanguage,
       scope: request.scope,
+      onLines: request.onLines,
     );
   }
 }

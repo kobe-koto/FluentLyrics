@@ -422,6 +422,8 @@ class _FakeLyricsService extends LyricsService {
     Map<LyricProviderType, Set<String>>? refetchTargets,
     bool skipCacheLookup = false,
     void Function(LyricsResult)? onTranslationCandidate,
+    void Function(String targetLanguage, Map<int, String> lines)?
+    onTranslationLines,
   }) async* {
     translationFetchCount++;
     lastTranslationLyrics = bestResult.lyrics.map((line) => line.text).toList();
@@ -557,6 +559,8 @@ class _StaleTranslationLyricsService extends LyricsService {
     Map<LyricProviderType, Set<String>>? refetchTargets,
     bool skipCacheLookup = false,
     void Function(LyricsResult)? onTranslationCandidate,
+    void Function(String targetLanguage, Map<int, String> lines)?
+    onTranslationLines,
   }) async* {
     final first = LyricsResult(
       lyrics: const [],
@@ -629,6 +633,98 @@ class _PausedCandidateLyricsService extends LyricsService {
   }
 }
 
+class _PartialTranslationLyricsService extends LyricsService {
+  _PartialTranslationLyricsService({
+    List<Lyric>? lyrics,
+    Map<int, String>? partialLines,
+    List<Map<String, String>>? finalRawTranslation,
+  }) : lyricsToYield = lyrics ?? [lyric('one', 1), lyric('two', 2)],
+       partialLines = partialLines ?? const {1: '一'},
+       finalRawTranslation =
+           finalRawTranslation ??
+           const [
+             {'original': 'one', 'translated': 'final-1'},
+             {'original': 'two', 'translated': 'final-2'},
+           ];
+
+  final List<Lyric> lyricsToYield;
+  final Map<int, String> partialLines;
+  final List<Map<String, String>> finalRawTranslation;
+
+  Completer<void> partialEmitted = Completer<void>();
+  Completer<void> releaseFinal = Completer<void>();
+  bool finalFails = false;
+  void Function(String targetLanguage, Map<int, String> lines)? lastOnLines;
+
+  @override
+  Stream<LyricsResult> fetchLyrics({
+    required String title,
+    required List<String> artist,
+    required String album,
+    required int durationSeconds,
+    Function(String)? onStatusUpdate,
+    Function(bool)? onFetchStatusUpdate,
+    bool Function()? isCancelled,
+    LyricsRequestScope? scope,
+    required List<LyricProviderType> trimMetadataProviders,
+    required bool richSyncEnabled,
+    Function(LyricsResult)? onTranslation,
+    void Function(LyricsResult)? onCandidate,
+    Future<bool> Function()? onPauseForCandidates,
+    void Function(LyricProviderType, LyricsSkipReason)? onSkipped,
+  }) async* {
+    yield LyricsResult(
+      lyrics: lyricsToYield,
+      source: 'Base',
+      sourceProvider: LyricProviderType.lrclib,
+    );
+  }
+
+  @override
+  Stream<LyricsResult> fetchTranslation({
+    required LyricsResult bestResult,
+    required String title,
+    required List<String> artist,
+    required String album,
+    required int durationSeconds,
+    bool Function()? isCancelled,
+    LyricsRequestScope? scope,
+    Map<LyricProviderType, Set<String>>? refetchTargets,
+    bool skipCacheLookup = false,
+    void Function(LyricsResult)? onTranslationCandidate,
+    void Function(String targetLanguage, Map<int, String> lines)?
+    onTranslationLines,
+  }) async* {
+    lastOnLines = onTranslationLines;
+    onTranslationLines?.call('zht', partialLines);
+    if (!partialEmitted.isCompleted) partialEmitted.complete();
+    await releaseFinal.future;
+    if (isCancelled?.call() == true) return;
+    if (finalFails) {
+      onTranslationCandidate?.call(
+        LyricsResult.failure(
+          source: 'LLM Translation',
+          message: 'boom',
+          translation: true,
+          translationProvider: 'LLM Translation',
+        ),
+      );
+      return;
+    }
+    final result = LyricsResult(
+      lyrics: const [],
+      source: 'LLM Translation',
+      translation: true,
+      language: 'zht',
+      translationProvider: 'LLM Translation',
+      translationInvalidatable: true,
+      rawTranslation: finalRawTranslation,
+    );
+    onTranslationCandidate?.call(result);
+    yield result;
+  }
+}
+
 Lyric lyric(String text, int seconds) {
   return Lyric(
     startTime: Duration(seconds: seconds),
@@ -652,6 +748,278 @@ void main() {
         const MethodChannel('plugins.flutter.io/path_provider'),
         (call) async => supportDirectory.path,
       );
+
+  group('streamed LLM partial translation', () {
+    Future<void> pump() async {
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    MediaMetadata track() => MediaMetadata(
+      title: 'Song',
+      artist: const ['Artist'],
+      album: 'Album',
+      duration: const Duration(seconds: 120),
+      artUrl: 'fallback',
+    );
+
+    String? translatedFirst(LyricsProvider p) =>
+        p.translationResult?.rawTranslation?.first['translated'];
+
+    test(
+      'partial sets and notifies, is not cached, final replaces it',
+      () async {
+        final lyricsService = _PartialTranslationLyricsService();
+        final cacheService = _FakeLyricsCacheService();
+        final mediaService = _FakeMediaService(track());
+        final provider = LyricsProvider(
+          mediaService: mediaService,
+          lyricsService: lyricsService,
+          settingsService: _FakeSettingsService(),
+          cacheService: cacheService,
+        );
+        await pump();
+        mediaService.emitChange();
+        await lyricsService.partialEmitted.future;
+        var notified = 0;
+        provider.addListener(() => notified++);
+        await pump();
+
+        expect(translatedFirst(provider), '一');
+        expect(provider.translationResult?.rawTranslation, hasLength(1));
+        expect(
+          provider.translationResult?.translationProvider,
+          'LLM Translation',
+        );
+        expect(cacheService.cachedTranslations, isEmpty);
+
+        lyricsService.releaseFinal.complete();
+        await pump();
+
+        expect(notified, greaterThan(0));
+        expect(translatedFirst(provider), 'final-1');
+        expect(provider.translationResult?.rawTranslation, hasLength(2));
+        provider.dispose();
+      },
+    );
+
+    test('partial during refetch keeps the refresh state running', () async {
+      final lyricsService = _PartialTranslationLyricsService()
+        ..releaseFinal.complete();
+      final mediaService = _FakeMediaService(track());
+      final provider = LyricsProvider(
+        mediaService: mediaService,
+        lyricsService: lyricsService,
+        settingsService: _FakeSettingsService(),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await pump();
+      mediaService.emitChange();
+      await pump();
+      expect(translatedFirst(provider), 'final-1');
+
+      lyricsService
+        ..partialEmitted = Completer<void>()
+        ..releaseFinal = Completer<void>();
+      final refetch = provider.refetchTranslations();
+      await lyricsService.partialEmitted.future;
+      await pump();
+
+      expect(translatedFirst(provider), '一');
+      expect(provider.isFetching, isTrue);
+
+      lyricsService.releaseFinal.complete();
+      await refetch;
+      expect(provider.isFetching, isFalse);
+      expect(translatedFirst(provider), 'final-1');
+      provider.dispose();
+    });
+
+    test('a failed refetch restores the previous translation', () async {
+      final lyricsService = _PartialTranslationLyricsService()
+        ..releaseFinal.complete();
+      final mediaService = _FakeMediaService(track());
+      final provider = LyricsProvider(
+        mediaService: mediaService,
+        lyricsService: lyricsService,
+        settingsService: _FakeSettingsService(),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await pump();
+      mediaService.emitChange();
+      await pump();
+      expect(translatedFirst(provider), 'final-1');
+
+      lyricsService
+        ..partialEmitted = Completer<void>()
+        ..releaseFinal = Completer<void>()
+        ..finalFails = true;
+      final refetch = provider.refetchTranslations();
+      await lyricsService.partialEmitted.future;
+      await pump();
+      expect(translatedFirst(provider), '一');
+
+      lyricsService.releaseFinal.complete();
+      await refetch;
+      await pump();
+      expect(translatedFirst(provider), 'final-1');
+      provider.dispose();
+    });
+
+    test('stale partial after a manual selection is ignored', () async {
+      final lyricsService = _PartialTranslationLyricsService();
+      final mediaService = _FakeMediaService(track());
+      final provider = LyricsProvider(
+        mediaService: mediaService,
+        lyricsService: lyricsService,
+        settingsService: _FakeSettingsService(),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await pump();
+      mediaService.emitChange();
+      await lyricsService.partialEmitted.future;
+      await pump();
+
+      await provider.selectTranslationCandidate(
+        LyricsResult(
+          lyrics: const [],
+          source: 'Manual Translation',
+          translation: true,
+          language: 'zht',
+          translationProvider: 'Manual Translation',
+          rawTranslation: const [
+            {'original': 'one', 'translated': 'manual'},
+          ],
+        ),
+      );
+      lyricsService.lastOnLines!('zht', {2: '二'});
+      lyricsService.releaseFinal.complete();
+      await pump();
+
+      expect(
+        provider.translationResult?.translationProvider,
+        'Manual Translation',
+      );
+      expect(translatedFirst(provider), 'manual');
+      provider.dispose();
+    });
+
+    test('preview lands on the lyric rows while streaming', () async {
+      final lyricsService = _PartialTranslationLyricsService(
+        lyrics: [lyric('one', 1), lyric('two', 2)],
+        partialLines: const {1: '一'},
+      );
+      final mediaService = _FakeMediaService(track());
+      final provider = LyricsProvider(
+        mediaService: mediaService,
+        lyricsService: lyricsService,
+        settingsService: _FakeSettingsService(),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await pump();
+      mediaService.emitChange();
+      await lyricsService.partialEmitted.future;
+      await pump();
+
+      // The row the model has finished carries its line; the rest stay empty.
+      expect(provider.lyrics.map((l) => l.translation), ['一', null]);
+      provider.dispose();
+    });
+
+    test('a partial that skips earlier lines keeps row alignment', () async {
+      final lyricsService = _PartialTranslationLyricsService(
+        lyrics: [
+          lyric('hold me now', 1),
+          lyric('let it go', 2),
+          lyric('hold me now', 3),
+        ],
+        partialLines: const {2: 'T2', 3: 'T3'},
+        finalRawTranslation: const [
+          {'original': 'hold me now', 'translated': ''},
+          {'original': 'let it go', 'translated': 'T2'},
+          {'original': 'hold me now', 'translated': 'T3'},
+        ],
+      );
+      final mediaService = _FakeMediaService(track());
+      final provider = LyricsProvider(
+        mediaService: mediaService,
+        lyricsService: lyricsService,
+        settingsService: _FakeSettingsService(),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await pump();
+      mediaService.emitChange();
+      await lyricsService.partialEmitted.future;
+      await pump();
+
+      // The repeated first line must not take line 3's translation.
+      expect(provider.lyrics.map((l) => l.translation), ['', 'T2', 'T3']);
+
+      lyricsService.releaseFinal.complete();
+      await pump();
+      expect(provider.lyrics.map((l) => l.translation), ['', 'T2', 'T3']);
+      provider.dispose();
+    });
+
+    test('selectCandidate mid-stream drops the partial', () async {
+      final lyricsService = _PartialTranslationLyricsService();
+      final mediaService = _FakeMediaService(track());
+      final provider = LyricsProvider(
+        mediaService: mediaService,
+        lyricsService: lyricsService,
+        settingsService: _FakeSettingsService(),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await pump();
+      mediaService.emitChange();
+      await lyricsService.partialEmitted.future;
+      await pump();
+      expect(provider.translationResult?.rawTranslation, hasLength(1));
+
+      // Same source provider: nothing invalidates the in-flight preview, so
+      // it must not survive as the new candidate's translation.
+      await provider.selectCandidate(
+        LyricsResult(
+          lyrics: [lyric('one', 1), lyric('two', 2)],
+          source: 'Other',
+          sourceProvider: LyricProviderType.lrclib,
+        ),
+      );
+      expect(provider.translationResult, isNull);
+
+      lyricsService.releaseFinal.complete();
+      await pump();
+
+      expect(provider.translationResult, isNull);
+      expect(provider.lyrics.map((l) => l.translation), [null, null]);
+      expect(provider.isFetching, isFalse);
+      provider.dispose();
+    });
+
+    test('failed final clears the partial', () async {
+      final lyricsService = _PartialTranslationLyricsService()
+        ..finalFails = true;
+      final mediaService = _FakeMediaService(track());
+      final provider = LyricsProvider(
+        mediaService: mediaService,
+        lyricsService: lyricsService,
+        settingsService: _FakeSettingsService(),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await pump();
+      mediaService.emitChange();
+      await lyricsService.partialEmitted.future;
+      await pump();
+      expect(translatedFirst(provider), '一');
+
+      lyricsService.releaseFinal.complete();
+      await pump();
+
+      expect(provider.translationResult, isNull);
+      provider.dispose();
+    });
+  });
 
   test(
     'skipped provider shows as a card and can be fetched manually',

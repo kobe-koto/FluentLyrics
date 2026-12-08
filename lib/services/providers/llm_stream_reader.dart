@@ -166,11 +166,15 @@ _SseDrain _drainSse(String buffer) {
 /// Reads an OpenAI-compatible body, enforcing [timeToFirstToken] and
 /// [minTokensPerSecond]. Non-event-stream bodies are treated as one reply:
 /// only the first-token deadline applies, because there are no deltas to rate.
+///
+/// [onContent] receives each event-stream delta's content as it arrives (not
+/// reasoning text). It is never called for non-event-stream bodies.
 Future<String> collectLlmOutput(
   Stream<List<int>> byteStream, {
   required bool eventStream,
   required Duration? timeToFirstToken,
   required double minTokensPerSecond,
+  void Function(String content)? onContent,
 }) {
   final pacer = LlmStreamPacer(
     timeToFirstToken: timeToFirstToken,
@@ -208,7 +212,10 @@ Future<String> collectLlmOutput(
   void takeDelta(LlmDelta? delta) {
     if (delta == null || delta.isEmpty) return;
     if (delta.paceText.isNotEmpty) pacer.onText(delta.paceText);
-    if (delta.content.isNotEmpty) content.write(delta.content);
+    if (delta.content.isNotEmpty) {
+      content.write(delta.content);
+      onContent?.call(delta.content);
+    }
     arm();
   }
 

@@ -382,6 +382,29 @@ class LyricsService {
     return result;
   }
 
+  /// LRC body sent to translation sources. Timestamps are kept so sources
+  /// that pair by time see them; the LLM numbers its contentful lines as
+  /// `line_<N>`, so partial-translation previews rebuild the same mapping
+  /// from this body.
+  static String translationRequestContent(List<Lyric> lyrics) {
+    return lyrics
+        .map((l) {
+          final m = l.startTime.inMinutes
+              .remainder(60)
+              .toString()
+              .padLeft(2, '0');
+          final s = l.startTime.inSeconds
+              .remainder(60)
+              .toString()
+              .padLeft(2, '0');
+          final ms = (l.startTime.inMilliseconds % 1000 ~/ 10)
+              .toString()
+              .padLeft(2, '0');
+          return '[$m:$s.$ms]${l.text}';
+        })
+        .join('\n');
+  }
+
   Stream<LyricsResult> fetchTranslation({
     required LyricsResult bestResult,
     required String title,
@@ -396,6 +419,13 @@ class LyricsService {
     /// Called for every provider that returns a valid translation (not just the
     /// first winner). Used to populate the translation candidate list.
     void Function(LyricsResult)? onTranslationCandidate,
+
+    /// Lines an on-demand source (LLM) reports while its reply is still
+    /// streaming, keyed by `line_<N>` of the request built from
+    /// [translationRequestContent]. Preview only: never cached, never a
+    /// candidate. Not forwarded once a translation has been yielded.
+    void Function(String targetLanguage, Map<int, String> lines)?
+    onTranslationLines,
   }) async* {
     AppLogger.debug(
       '[LyricsService.fetchTranslation] Fetching translation for $title - ${artist.join(', ')}',
@@ -429,22 +459,7 @@ class LyricsService {
       artist: artist,
       album: album,
       durationSeconds: durationSeconds,
-      content: bestResult.lyrics
-          .map((l) {
-            final m = l.startTime.inMinutes
-                .remainder(60)
-                .toString()
-                .padLeft(2, '0');
-            final s = l.startTime.inSeconds
-                .remainder(60)
-                .toString()
-                .padLeft(2, '0');
-            final ms = (l.startTime.inMilliseconds % 1000 ~/ 10)
-                .toString()
-                .padLeft(2, '0');
-            return '[$m:$s.$ms]${l.text}';
-          })
-          .join('\n'),
+      content: translationRequestContent(bestResult.lyrics),
     );
     final originalSourceProvider = bestResult.sourceProvider;
 
@@ -581,6 +596,12 @@ class LyricsService {
             targetLanguage: targetLanguage,
             translationBias: translationBias,
             scope: scope,
+            onLines: onTranslationLines == null || isYielded
+                ? null
+                : (lines) {
+                    if (_requestCancelled(scope, isCancelled)) return;
+                    onTranslationLines(targetLanguage, lines);
+                  },
           ),
         );
         if (_requestCancelled(scope, isCancelled)) return;

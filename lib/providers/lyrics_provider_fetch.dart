@@ -18,12 +18,79 @@ extension LyricsProviderFetch on LyricsProvider {
     }
 
     final requestVersion = _beginTranslationRequest();
+    // Captured before the state is cleared so a failed, empty, or cancelled
+    // reply restores what was shown before the request, as long as it still
+    // matches the current lyrics. A streamed preview is never worth restoring.
+    final shown = _translationResult;
+    final previousTranslation = identical(shown, _partialTranslation)
+        ? null
+        : shown;
     if (clearTranslationState) {
       _clearTranslationState();
     }
 
     if (showLoadingState) {
       _beginTranslationRefreshState();
+    }
+
+    // Streamed LLM lines are shown as a preview translation until a final
+    // result arrives. The preview is never cached, never a candidate, and
+    // does not finish the refresh state.
+    final requestLyrics = _lyricsResult;
+    var finalReceived = false;
+    List<String>? partialOriginals;
+    String? partialLanguage;
+    final partialLines = <int, String>{};
+
+    /// Rolls the preview back even when this request already lost its version
+    /// (a candidate selection, a track change, a settings change), because
+    /// [_dropPartialTranslation] only drops the preview this request displayed.
+    void dropPartial() {
+      partialLines.clear();
+      _dropPartialTranslation(
+        requestVersion: requestVersion,
+        restore: previousTranslation,
+      );
+    }
+
+    void applyPartial(String language, Map<int, String> lines) {
+      if (finalReceived || lines.isEmpty) return;
+      if (!_canAcceptTranslationResult(metadata, requestVersion)) return;
+      final current = _translationResult;
+      if (current != null &&
+          !identical(current, _partialTranslation) &&
+          _translationMatchesCurrentLyricsProvider(current)) {
+        return;
+      }
+      if (partialLanguage != language) {
+        partialLanguage = language;
+        partialLines.clear();
+      }
+      partialLines.addAll(lines);
+      partialOriginals ??= llmOriginalLines(
+        LyricsService.translationRequestContent(requestLyrics.lyrics),
+      );
+      final rawTranslation = llmRawTranslation(partialOriginals!, partialLines);
+      if (rawTranslation.isEmpty) return;
+      final partial = LyricsResult(
+        lyrics: const [],
+        rawTranslation: rawTranslation,
+        source: 'LLM Translation',
+        language: language,
+        translation: true,
+        translationInvalidatable: true,
+        translationProvider: 'LLM Translation',
+        translationContributors: [
+          LyricsCredit(name: _settings.llmModel.current),
+        ],
+        sourceProvider: requestLyrics.sourceProvider,
+      );
+      _partialTranslation = partial;
+      _partialTranslationVersion = requestVersion;
+      _translationResult = partial;
+      _display.invalidateAlignment();
+      _updateCurrentIndex();
+      _notify();
     }
 
     try {
@@ -40,20 +107,37 @@ extension LyricsProviderFetch on LyricsProvider {
             !_canAcceptTranslationResult(metadata, requestVersion),
         onTranslationCandidate: (trans) {
           if (!_canAcceptTranslationResult(metadata, requestVersion)) return;
+          if (trans.isFailure &&
+              _translationProviderTypeFor(trans) == LyricProviderType.llm) {
+            dropPartial();
+          }
           if (_appendTranslationCandidateIfNeeded(trans)) {
             _notify();
           }
         },
+        onTranslationLines: applyPartial,
       );
 
       await for (var transResult in transStream) {
-        if (!_canAcceptTranslationResult(metadata, requestVersion)) return;
+        if (!_canAcceptTranslationResult(metadata, requestVersion)) {
+          // Superseded mid-stream: drop the preview without restoring, since
+          // whatever superseded this request already set the translation.
+          partialLines.clear();
+          _dropPartialTranslation(requestVersion: requestVersion);
+          return;
+        }
+        finalReceived = true;
+        _partialTranslation = null;
+        _partialTranslationVersion = 0;
+        partialLines.clear();
         _translationResult = transResult;
         _display.invalidateAlignment();
         _updateCurrentIndex();
         _notify();
       }
+      dropPartial();
     } catch (e) {
+      dropPartial();
       if (!_canAcceptTranslationResult(metadata, requestVersion)) return;
       if (_setLoadingStatus('Error: $e')) {
         _notify();

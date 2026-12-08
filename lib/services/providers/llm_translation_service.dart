@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 
+import 'llm_line_protocol.dart';
 import 'llm_stream_reader.dart';
 import '../../models/lyric_model.dart';
 import '../../models/general_translation_request_data.dart';
@@ -12,6 +14,11 @@ import '../lyrics_request_scope.dart';
 import '../settings_service.dart';
 
 class LlmTranslationService {
+  static const String defaultModel = 'openai/gpt-oss-120b';
+
+  /// Minimum gap between two streamed line batches.
+  static const Duration defaultPartialInterval = Duration(milliseconds: 100);
+
   bool checkTranslationSupport(String language) {
     if (language.startsWith('llm:')) {
       return true;
@@ -20,13 +27,26 @@ class LlmTranslationService {
   }
 
   final SettingsService _settingsService;
+  final Duration _partialInterval;
 
-  LlmTranslationService(this._settingsService);
+  LlmTranslationService(
+    this._settingsService, {
+    this._partialInterval = defaultPartialInterval,
+  });
 
+  /// Translates [data] into [targetLanguage].
+  ///
+  /// When [onLines] is set and the endpoint streams, translated lines are
+  /// reported as soon as each one is complete, keyed by the request's
+  /// `line_<N>` number. Batches are coalesced (at most one per
+  /// [defaultPartialInterval]) and stop when the reply finishes, fails, or the
+  /// scope is cancelled. The returned result is built the same way whether or
+  /// not partials were reported.
   Future<LyricsResult> fetchTranslation(
     GeneralTranslationRequestData data,
     String targetLanguage, {
     LyricsRequestScope? scope,
+    void Function(Map<int, String> lines)? onLines,
   }) async {
     try {
       final baseURI = (await _settingsService.getLlmApiEndpoint()).current;
@@ -55,6 +75,7 @@ class LlmTranslationService {
       if (contentfulOriginalLyrics.isEmpty) {
         return LyricsResult.empty();
       }
+      final originals = [for (final l in contentfulOriginalLyrics) l.text];
 
       // convert to "line_n: <text>"
       final Map<String, String> linesToTranslate = {};
@@ -67,47 +88,9 @@ class LlmTranslationService {
       final int start = FlutterTimeline.now;
 
       final Map<String, dynamic> requestBody = {
-        'model': model.isNotEmpty ? model : 'openai/gpt-oss-120b',
+        'model': model.isNotEmpty ? model : defaultModel,
         'messages': [
-          {
-            'role': 'system',
-            'content': '''
-You are a professional translator specialized in song lyrics.
-
-Requirements:
-1. The output MUST follows the structure defined below.
-2. Preserve the poetic style, emotional tone, and rhythm.
-3. If a line is empty or instrumental, return an empty string.
-4. You MUST NOT use Markdown formatting (no codeblock like \\`\\`\\`json). Output raw JSON only.
-5. You MUST NOT add comments or notes.
-
-Instructions:
-1. Detect the source language of the lyrics.
-2. If translation is not needed (eg. the source language is the same as the target language), 
-   you MUST ONLY return "SKIP".
-3. If the source language is different from the target language, 
-   translate the lyrics to the target language following the structure.
-
-Structure:
-Input Contains:
-  "line_<N>": "<Original Lyrics Text>",
-  ...more lines...
-Output:
-  - Translation (MUST be a valid JSON):
-    {
-      "translation": {
-        "line_<N>": "<Translated Lyrics Text>",
-        ...more lines...
-      },
-      "metadata": {
-        "source_language": "<Source Language>",
-        "target_language": "<Target Language>"
-      }
-    }
-  - Skip Translation (MUST ONLY return "SKIP"):
-    SKIP
-''',
-          },
+          {'role': 'system', 'content': llmTranslationSystemPrompt},
           {
             'role': 'user',
             'content':
@@ -117,7 +100,7 @@ Title: ${data.title}
 Artist: ${data.artist}
 
 Target Language: ${targetLanguage.substring(4).trim()}
-Original Lyrics: 
+Original Lyrics:
 ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
 ''',
           },
@@ -168,6 +151,16 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
             : Duration(seconds: ttftSeconds),
         minTokensPerSecond: minTokensPerSecond,
       );
+      // Partials only for a successful event stream; a non-SSE body is one
+      // JSON reply and an error body is not a translation.
+      final emitter =
+          onLines != null && eventStream && response.statusCode == 200
+          ? _PartialLineEmitter(
+              onLines: onLines,
+              interval: _partialInterval,
+              isCancelled: () => scope?.isCancelled == true,
+            )
+          : null;
       late final String responseText;
       try {
         responseText = await collectLlmOutput(
@@ -175,8 +168,10 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
           eventStream: eventStream,
           timeToFirstToken: pace.timeToFirstToken,
           minTokensPerSecond: eventStream ? pace.minTokensPerSecond : 0,
+          onContent: emitter?.add,
         );
       } finally {
+        emitter?.close();
         if (ownsClient) client.close();
       }
       if (scope?.isCancelled == true) return LyricsResult.empty();
@@ -206,17 +201,10 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
             .trim();
       }
 
-      // try strip out <thought></thought> block
+      // Strip <thought> / <think> blocks that some reasoning models emit
+      // inline in delta.content.
       if (content != null) {
-        final thoughtPattern = RegExp(
-          r'<thought>.*?</thought>(.*)',
-          multiLine: true,
-          dotAll: true,
-        );
-        final match = thoughtPattern.firstMatch(content);
-        if (match != null) {
-          content = match.group(1);
-        }
+        content = stripLlmThoughtBlocks(content);
       }
 
       content = content?.trim();
@@ -239,16 +227,30 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
           translationInvalidatable: true,
         );
       }
+
+      LyricsResult translated(List<Map<String, String>> rawTranslation) {
+        return LyricsResult(
+          lyrics: [],
+          rawTranslation: rawTranslation,
+          source: 'LLM Translation',
+          language: targetLanguage,
+          translation: true,
+          translationInvalidatable: true,
+          translationProvider: 'LLM Translation',
+          translationContributor:
+              'Model $model, Request Elapsed ${requestElapsed / 1000}s',
+          translationContributors: [LyricsCredit(name: model)],
+        );
+      }
+
       dynamic translatedLines;
       dynamic jsonResponse;
-      // try to decode raw as json directly
+      // Legacy JSON protocol: a model that ignores the line format, or an
+      // endpoint that answers with one JSON body.
       try {
         jsonResponse = jsonDecode(content);
         translatedLines = jsonResponse['translation'];
       } catch (e) {
-        AppLogger.debug(
-          '[LLM Translation] Fail to parse response as raw JSON, trying to strip...',
-        );
         try {
           // check if markdown codeblock present
           final codeblockPattern = RegExp(
@@ -280,10 +282,25 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
         }
       }
 
+      // Line protocol: `line_<N><TAB><text>` per output line.
+      if (translatedLines == null) {
+        var lines = LlmLineParser.parseAll(content);
+        if (lines.isEmpty) {
+          // The JSON detector may have misread a header such as `[Chorus]` or
+          // `{note}` as a JSON reply; parse it as line protocol regardless.
+          lines = LlmLineParser.parseAll(content, detectJson: false);
+        }
+        final rawTranslation = llmRawTranslation(originals, lines);
+        if (rawTranslation.isNotEmpty) {
+          return translated(rawTranslation);
+        }
+      }
+
       // Handle SKIP response (case-insensitive and trimmed)
       if ((translatedLines is String &&
               translatedLines.toUpperCase() == 'SKIP') ||
           (translatedLines is Map<String, dynamic> &&
+              translatedLines.isNotEmpty &&
               translatedLines.values.first.toString().toUpperCase() ==
                   'SKIP')) {
         return LyricsResult(
@@ -296,11 +313,11 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
 
       if (translatedLines is! Map<String, dynamic>) {
         AppLogger.debug(
-          '[LLM Translation] Error: Model produced malformed JSON. Expected Map<String, dynamic> or "SKIP", got $translatedLines',
+          '[LLM Translation] Error: Model produced a malformed reply. Expected line_<N> lines, JSON, or "SKIP", got $translatedLines',
         );
         return LyricsResult.failure(
           source: 'LLM Translation',
-          message: 'LLM returned malformed JSON',
+          message: 'LLM returned a malformed reply',
           translation: true,
           translationProvider: 'LLM Translation',
         );
@@ -318,18 +335,7 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
         });
       }
 
-      return LyricsResult(
-        lyrics: [],
-        rawTranslation: rawTranslation,
-        source: 'LLM Translation',
-        language: targetLanguage,
-        translation: true,
-        translationInvalidatable: true,
-        translationProvider: 'LLM Translation',
-        translationContributor:
-            'Model $model, Request Elapsed ${requestElapsed / 1000}s',
-        translationContributors: [LyricsCredit(name: model)],
-      );
+      return translated(rawTranslation);
     } catch (e) {
       AppLogger.debug('[LLM Translation] Error: $e');
       return failureUnlessCancelled(
@@ -340,5 +346,106 @@ ${linesToTranslate.entries.map((e) => '${e.key}: ${e.value}').join('\n')}
         translationProvider: 'LLM Translation',
       );
     }
+  }
+}
+
+/// System prompt for the line protocol. The user message lists the lyrics as
+/// `line_<N>: <text>`; the reply is one `line_<N><TAB><translation>` per line.
+/// The Format section shows a real tab character, because a `<TAB>`
+/// placeholder gets copied literally by some models.
+const String llmTranslationSystemPrompt = '''
+You are a professional translator specialized in song lyrics.
+
+Requirements:
+1. The output MUST follow the format defined below.
+2. Preserve the poetic style, emotional tone, and rhythm.
+3. If a line is empty or instrumental, output its key, then the TAB separator, then nothing after it.
+4. You MUST NOT use Markdown formatting, code blocks, JSON, bullet points, or quotes. Output plain text lines only.
+5. You MUST NOT add comments, notes, headings, or any other text.
+
+Instructions:
+1. Detect the source language of the lyrics.
+2. If translation is not needed (eg. the source language is the same as the target language),
+   you MUST ONLY return "SKIP".
+3. If the source language is different from the target language,
+   translate the lyrics to the target language following the format.
+
+Format:
+Input contains one line per lyric, the key and the original text separated by a colon:
+  line_<N>: <Original Lyrics Text>
+  ...more lines...
+Output:
+  - Translation: exactly one output line per input line, in the same order as the input.
+    The key and the translation are separated by exactly ONE TAB character, not a colon:
+    line_1\t<Translated Lyrics Text>
+    line_2\t<Translated Lyrics Text>
+    ...more lines...
+    Replace <N> and <Translated Lyrics Text> with the real key number and the real
+    translation. Do not copy the angle brackets, and never write the word "<TAB>";
+    the separator is the literal tab character shown above.
+  - Skip Translation (MUST ONLY return "SKIP"):
+    SKIP
+''';
+
+/// Feeds streamed content into a [LlmLineParser] and reports completed lines
+/// in coalesced batches: the first batch waits for the end of the current
+/// event-loop turn, later ones at least [interval] after the previous batch.
+class _PartialLineEmitter {
+  _PartialLineEmitter({
+    required this.onLines,
+    required this.interval,
+    required this.isCancelled,
+  });
+
+  final void Function(Map<int, String> lines) onLines;
+  final Duration interval;
+  final bool Function() isCancelled;
+
+  final LlmLineParser _parser = LlmLineParser();
+  final Map<int, String> _pending = {};
+  final Stopwatch _sinceFlush = Stopwatch();
+  Timer? _timer;
+  bool _closed = false;
+
+  void add(String content) {
+    if (_closed) return;
+    if (isCancelled()) {
+      close();
+      return;
+    }
+    final lines = _parser.add(content);
+    if (lines.isEmpty) return;
+    _pending.addAll(lines);
+    if (_timer != null) return;
+    var wait = Duration.zero;
+    if (_sinceFlush.isRunning) {
+      final elapsed = _sinceFlush.elapsed;
+      if (elapsed < interval) wait = interval - elapsed;
+    }
+    _timer = Timer(wait, _flush);
+  }
+
+  void _flush() {
+    _timer = null;
+    if (_closed || _pending.isEmpty) return;
+    if (isCancelled()) {
+      close();
+      return;
+    }
+    final batch = Map<int, String>.unmodifiable(_pending);
+    _pending.clear();
+    _sinceFlush
+      ..reset()
+      ..start();
+    onLines(batch);
+  }
+
+  /// Stops reporting. Lines still pending are dropped: the final result
+  /// replaces the partials anyway.
+  void close() {
+    _closed = true;
+    _timer?.cancel();
+    _timer = null;
+    _pending.clear();
   }
 }
