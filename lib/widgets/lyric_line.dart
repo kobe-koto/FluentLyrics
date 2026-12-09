@@ -35,12 +35,21 @@ class LyricLine extends StatelessWidget {
   );
 
   final Lyric lyric;
+
+  /// The row is lit right now: its own time window covers the playback
+  /// position, so overlapping lines can be lit together. Paint (opacity,
+  /// scale, blur, the rich sweep) follows this alone.
   final bool isHighlighted;
+
+  /// The row is the list's focus (the last line that has started) and the
+  /// scroll target. Layout follows this alone, see [isHighlighted].
+  final bool isFocus;
   final bool isPrerendered;
 
   /// The next row, within the line lead-in of starting: it comes into focus
   /// early so it is already clear when its first word plays.
   final bool isApproaching;
+
   final double distance; // 0 is current, 1 is adjacent, etc.
   final bool isManualScrolling;
   final bool blurEnabled;
@@ -68,6 +77,7 @@ class LyricLine extends StatelessWidget {
     super.key,
     required this.lyric,
     required this.isHighlighted,
+    required this.isFocus,
     required this.isPrerendered,
     this.isApproaching = false,
     required this.fontSize,
@@ -92,6 +102,7 @@ class LyricLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final lyric = this.lyric;
     final isHighlighted = this.isHighlighted;
+    final isFocus = this.isFocus;
     final distance = this.distance;
     final isManualScrolling = this.isManualScrolling;
     final blurEnabled = this.blurEnabled;
@@ -125,8 +136,13 @@ class LyricLine extends StatelessWidget {
         ? 0.0
         : (distance.abs() * 1.5).clamp(0.0, 4.0);
 
+    // Layout follows the focus row alone: a row can keep its highlight after
+    // the focus moved on (an overlapping line that is still sounding), and a
+    // row above the focus that changed its height mid-track would slide the
+    // whole column without a re-anchor. Paint (opacity, scale, blur, the sweep
+    // and the line-wide band) follows [isHighlighted] alone.
     final bool shouldDisplayTranslation =
-        (isHighlighted || !translationHighlightOnly) &&
+        (isFocus || !translationHighlightOnly) &&
         lyric.translation != null &&
         lyric.translation!.isNotEmpty;
 
@@ -215,7 +231,7 @@ class LyricLine extends StatelessWidget {
       duration: const Duration(milliseconds: 500),
       curve: Curves.easeOutQuart,
       padding: EdgeInsets.symmetric(
-        vertical: isHighlighted ? 20 : 12,
+        vertical: isFocus ? 20 : 12,
         horizontal: 24,
       ),
       child: focused,
@@ -224,8 +240,9 @@ class LyricLine extends StatelessWidget {
 
   /// Whether the words play: on the current row, and already on the next
   /// one while it approaches, so it is dimmed and waiting like the current
-  /// row and its first word starts on time. Row styling (scale, padding,
-  /// translation) still follows [isHighlighted] alone.
+  /// row and its first word starts on time. The scale follows
+  /// [isHighlighted]; padding and the translation stay on the focus row
+  /// ([distance] `0`) so an overlapping lit row does not change its height.
   bool get _wordsActive => isHighlighted || isApproaching;
 
   Widget _buildTranslationSwitcher(bool shouldDisplayTranslation) {

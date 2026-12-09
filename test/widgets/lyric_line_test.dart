@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 Widget _buildHarness({
   required bool isHighlighted,
+  bool? isFocus,
   bool translationHighlightOnly = true,
 }) {
   return MaterialApp(
@@ -20,6 +21,7 @@ Widget _buildHarness({
           translation: '你好',
         ),
         isHighlighted: isHighlighted,
+        isFocus: isFocus ?? isHighlighted,
         isPrerendered: false,
         fontSize: 36,
         inactiveScale: 0.85,
@@ -59,6 +61,7 @@ Widget _buildRichHarness({
           inlineParts: parts,
         ),
         isHighlighted: true,
+        isFocus: true,
         isPrerendered: false,
         fontSize: 36,
         inactiveScale: 0.85,
@@ -99,6 +102,7 @@ Widget _buildLineWideHarness({
           inlineParts: parts,
         ),
         isHighlighted: true,
+        isFocus: true,
         isPrerendered: false,
         fontSize: 36,
         inactiveScale: 0.85,
@@ -137,6 +141,7 @@ Widget _buildGappedLineWideHarness({required Duration adjustedPosition}) {
           inlineParts: parts,
         ),
         isHighlighted: true,
+        isFocus: true,
         isPrerendered: false,
         fontSize: 36,
         inactiveScale: 0.85,
@@ -171,6 +176,7 @@ Widget _buildAnnotatedHarnessWith({
           annotations: annotations,
         ),
         isHighlighted: true,
+        isFocus: true,
         isPrerendered: false,
         fontSize: 36,
         inactiveScale: 0.85,
@@ -212,6 +218,7 @@ Widget _buildRichAnnotatedHarness() {
           ],
         ),
         isHighlighted: true,
+        isFocus: true,
         isPrerendered: false,
         fontSize: 36,
         inactiveScale: 0.85,
@@ -259,6 +266,7 @@ Widget _buildMultiPartAnnotatedHarness() {
           ],
         ),
         isHighlighted: true,
+        isFocus: true,
         isPrerendered: false,
         fontSize: 36,
         inactiveScale: 0.85,
@@ -292,6 +300,34 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.text('你好'), findsNothing);
+  });
+
+  testWidgets('a lit row that is not the focus keeps the compact height', (
+    tester,
+  ) async {
+    // An overlapping line stays lit after the focus moved on. Its translation
+    // and its padding must not follow the highlight: the row sits above the
+    // focus row, and the list only re-anchors on a focus change, so a height
+    // change here would slide the whole column.
+    await tester.pumpWidget(_buildHarness(isHighlighted: true));
+    await tester.pumpAndSettle();
+    final focused = tester.getSize(find.byType(LyricLine)).height;
+    expect(find.text('你好'), findsOneWidget);
+
+    // Still lit, no longer the focus: the translation hides and the row
+    // shrinks exactly once, to the compact height.
+    await tester.pumpWidget(_buildHarness(isHighlighted: true, isFocus: false));
+    await tester.pumpAndSettle();
+    final litButNotFocus = tester.getSize(find.byType(LyricLine)).height;
+    expect(find.text('你好'), findsNothing);
+    expect(litButNotFocus, lessThan(focused));
+
+    // Losing the highlight changes no layout at all.
+    await tester.pumpWidget(
+      _buildHarness(isHighlighted: false, isFocus: false),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(LyricLine)).height, litButNotFocus);
   });
 
   testWidgets('rich sync threshold gates the per-word progress wipe', (
@@ -543,6 +579,7 @@ Widget _buildFocusHarness({
       body: LyricLine(
         lyric: Lyric(startTime: Duration.zero, text: 'Hello'),
         isHighlighted: isHighlighted,
+        isFocus: distance == 0,
         isPrerendered: false,
         isApproaching: isApproaching,
         distance: distance,
@@ -669,6 +706,7 @@ Widget _buildLeavingHarness({
           ],
         ),
         isHighlighted: isHighlighted,
+        isFocus: isHighlighted,
         inViewport: inViewport,
         // A jump to a line further away: neither current nor adjacent.
         isPrerendered: false,
@@ -730,6 +768,7 @@ Widget _buildApproachingHarness({required Duration position}) {
           ],
         ),
         isHighlighted: false,
+        isFocus: false,
         isPrerendered: true,
         isApproaching: true,
         distance: 1,

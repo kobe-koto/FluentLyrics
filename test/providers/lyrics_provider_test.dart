@@ -1663,6 +1663,449 @@ void main() {
 
     provider.dispose();
   });
+
+  group('active line windows', () {
+    MediaMetadata track() => MediaMetadata(
+      title: 'Song',
+      artist: const ['Artist'],
+      album: 'Album',
+      duration: const Duration(seconds: 120),
+      artUrl: 'fallback',
+    );
+
+    Future<(LyricsProvider, _FakeMediaService)> startWith(
+      List<Lyric> lines,
+    ) async {
+      final mediaService = _FakeMediaService(track());
+      final provider = LyricsProvider(
+        mediaService: mediaService,
+        lyricsService: _FakeLyricsService(),
+        settingsService: _FakeSettingsService(translationEnabled: false),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      mediaService.emitChange();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      await provider.selectCandidate(
+        LyricsResult(lyrics: lines, source: 'Manual synced'),
+      );
+      return (provider, mediaService);
+    }
+
+    void position(_FakeMediaService media, int ms) {
+      media.position = Duration(milliseconds: ms);
+      media.emitChange();
+    }
+
+    /// `first` holds 0-10s while `second` answers 5-12s over its end, and
+    /// `third`/`fourth` share a start of 12s with no usable end (`third` is
+    /// zero length).
+    List<Lyric> overlappingLines() => [
+      Lyric(
+        startTime: Duration.zero,
+        endTime: const Duration(seconds: 10),
+        text: 'first',
+      ),
+      Lyric(
+        startTime: const Duration(seconds: 5),
+        endTime: const Duration(seconds: 12),
+        text: 'second',
+      ),
+      Lyric(
+        startTime: const Duration(seconds: 12),
+        endTime: const Duration(seconds: 12),
+        text: 'third',
+      ),
+      Lyric(startTime: const Duration(seconds: 12), text: 'fourth'),
+    ];
+
+    test(
+      'overlapping lines are active together, each for its own window',
+      () async {
+        final (provider, media) = await startWith(overlappingLines());
+        expect(provider.activeLines.value, {0});
+
+        position(media, 4999);
+        expect(provider.activeLines.value, {0});
+        expect(provider.currentIndex, 0);
+
+        position(media, 5000);
+        expect(provider.activeLines.value, {0, 1});
+        expect(
+          provider.currentIndex,
+          1,
+          reason: 'focus follows the newest line',
+        );
+        expect(provider.approachingIndex, -1);
+
+        position(media, 9999);
+        expect(provider.activeLines.value, {0, 1});
+
+        // The first line's own end: it drops out, while the line that started
+        // inside it keeps its highlight for its remaining three seconds.
+        position(media, 10000);
+        expect(provider.activeLines.value, {1});
+        expect(provider.currentIndex, 1);
+
+        position(media, 11999);
+        expect(provider.activeLines.value, {1});
+
+        // Equal starts with no usable end are all active.
+        position(media, 12000);
+        expect(provider.activeLines.value, {2, 3});
+        expect(provider.currentIndex, 3);
+
+        position(media, 60000);
+        expect(provider.activeLines.value, {2, 3});
+
+        provider.dispose();
+      },
+    );
+
+    test(
+      'overlapping lines close on their own end while the focus stays put',
+      () async {
+        final (provider, media) = await startWith([
+          Lyric(
+            startTime: Duration.zero,
+            endTime: const Duration(seconds: 8),
+            text: 'lead',
+          ),
+          Lyric(
+            startTime: const Duration(seconds: 3),
+            endTime: const Duration(seconds: 10),
+            text: 'answer',
+          ),
+          Lyric(
+            startTime: const Duration(seconds: 5),
+            endTime: const Duration(seconds: 6),
+            text: 'whisper',
+          ),
+          // Starts inside `whisper`, so `whisper` closes on its own end
+          // rather than on a hand-over.
+          Lyric(
+            startTime: const Duration(milliseconds: 5500),
+            endTime: const Duration(seconds: 12),
+            text: 'coda',
+          ),
+        ]);
+        var providerNotifications = 0;
+        provider.addListener(() => providerNotifications++);
+
+        position(media, 5500);
+        expect(provider.activeLines.value, {0, 1, 2, 3});
+        expect(provider.currentIndex, 3);
+        providerNotifications = 0;
+
+        // The innermost line ends while the focus sits on a later row: the
+        // row drops alone, without a provider notification.
+        position(media, 6000);
+        expect(provider.activeLines.value, {0, 1, 3});
+        expect(provider.currentIndex, 3);
+        expect(providerNotifications, 0);
+
+        position(media, 8000);
+        expect(provider.activeLines.value, {1, 3});
+        position(media, 10000);
+        expect(provider.activeLines.value, {3});
+
+        // The last row has no next start to hand over to: it stays lit past
+        // its own end until the track or the lyrics change.
+        position(media, 20000);
+        expect(provider.activeLines.value, {3});
+        expect(provider.currentIndex, 3);
+
+        provider.dispose();
+      },
+    );
+
+    test(
+      'nothing is active before the first line and offsets shift windows',
+      () async {
+        final (provider, media) = await startWith([
+          Lyric(
+            startTime: const Duration(seconds: 2),
+            endTime: const Duration(seconds: 4),
+            text: 'only',
+          ),
+        ]);
+        position(media, 1000);
+        expect(provider.activeLines.value, isEmpty);
+        expect(provider.currentIndex, -1);
+
+        provider.setGlobalOffset(const Duration(seconds: 1));
+        expect(provider.activeLines.value, {0});
+        expect(provider.currentIndex, 0);
+
+        provider.setGlobalOffset(Duration.zero);
+        expect(provider.activeLines.value, isEmpty);
+
+        provider.setTrackOffset(const Duration(seconds: 1));
+        expect(provider.activeLines.value, {0});
+
+        provider.setTrackOffset(const Duration(seconds: -6));
+        expect(provider.activeLines.value, isEmpty);
+
+        provider.setTrackOffset(Duration.zero);
+        position(media, 4000);
+        expect(
+          provider.activeLines.value,
+          {0},
+          reason:
+              'the last row has no next start, so its own end does not '
+              'close it',
+        );
+        expect(
+          provider.currentIndex,
+          0,
+          reason: 'the focus index does not move',
+        );
+
+        provider.dispose();
+      },
+    );
+
+    test(
+      'a background part extends the active window past the line end',
+      () async {
+        final (provider, media) = await startWith([
+          Lyric(
+            startTime: Duration.zero,
+            endTime: const Duration(seconds: 2),
+            text: 'lead',
+            backgroundParts: [
+              LyricInlinePart(
+                startTime: Duration.zero,
+                endTime: const Duration(seconds: 5),
+                text: 'ooh',
+              ),
+            ],
+          ),
+          Lyric(
+            startTime: const Duration(seconds: 3),
+            endTime: const Duration(seconds: 4),
+            text: 'next',
+          ),
+        ]);
+
+        position(media, 3200);
+        expect(provider.activeLines.value, {0, 1});
+        // The sub line outlasts the main line's own end, and the next line's
+        // start: the row is still lit after both.
+        position(media, 4200);
+        expect(provider.activeLines.value, {0, 1});
+        // The sub line is over, so the row closes. The last row has no next
+        // start and stays lit.
+        position(media, 5000);
+        expect(provider.activeLines.value, {1});
+
+        provider.dispose();
+      },
+    );
+
+    test('active notifications fire only when the set changes', () async {
+      final (provider, media) = await startWith([
+        Lyric(
+          startTime: Duration.zero,
+          endTime: const Duration(seconds: 10),
+          text: 'a',
+        ),
+        // Overlaps `a` and closes before the next start, so the row drops on
+        // its own end rather than on a hand-over.
+        Lyric(
+          startTime: const Duration(seconds: 5),
+          endTime: const Duration(seconds: 8),
+          text: 'b',
+        ),
+        Lyric(
+          startTime: const Duration(milliseconds: 6000),
+          endTime: const Duration(seconds: 20),
+          text: 'c',
+        ),
+      ]);
+      var notifications = 0;
+      provider.activeLines.addListener(() => notifications++);
+
+      for (final ms in [1000, 2000, 3000]) {
+        position(media, ms);
+      }
+      expect(notifications, 0);
+
+      position(media, 5000);
+      expect(notifications, 1);
+      expect(provider.activeLines.value, {0, 1});
+
+      position(media, 6000);
+      expect(notifications, 2);
+      expect(provider.activeLines.value, {0, 1, 2});
+
+      for (final ms in [6500, 7000]) {
+        position(media, ms);
+      }
+      expect(notifications, 2);
+
+      position(media, 8000);
+      expect(notifications, 3);
+      expect(provider.activeLines.value, {0, 2});
+
+      position(media, 10000);
+      expect(notifications, 4);
+      expect(provider.activeLines.value, {2});
+
+      provider.dispose();
+    });
+
+    test('a seek backwards recomputes the active set', () async {
+      final (provider, media) = await startWith(overlappingLines());
+      position(media, 6000);
+      expect(provider.activeLines.value, {0, 1});
+
+      await provider.seek(const Duration(milliseconds: 1000));
+      expect(provider.currentPosition, const Duration(milliseconds: 1000));
+      expect(provider.activeLines.value, {0});
+      expect(provider.currentIndex, 0);
+
+      provider.dispose();
+    });
+
+    test('a degenerate window never crashes nor sticks', () async {
+      final (provider, media) = await startWith([
+        Lyric(
+          startTime: const Duration(seconds: 1),
+          endTime: const Duration(seconds: 1),
+          text: 'zero',
+        ),
+        Lyric(
+          startTime: const Duration(seconds: 3),
+          endTime: const Duration(seconds: 2),
+          text: 'inverted',
+        ),
+        Lyric(
+          startTime: const Duration(seconds: 5),
+          endTime: const Duration(seconds: 6),
+          text: 'plain',
+        ),
+      ]);
+
+      // An unusable end falls back to the next line start, like a missing one.
+      position(media, 1500);
+      expect(provider.activeLines.value, {0});
+      position(media, 3000);
+      expect(provider.activeLines.value, {1});
+      position(media, 5000);
+      expect(provider.activeLines.value, {2});
+      // The last row is lit past its own end, whatever the parser reported.
+      position(media, 6000);
+      expect(provider.activeLines.value, {2});
+
+      provider.dispose();
+    });
+
+    test('non-overlapping lyrics keep one active line at a time', () async {
+      final (provider, media) = await startWith([
+        Lyric(
+          startTime: Duration.zero,
+          endTime: const Duration(seconds: 10),
+          text: 'a',
+        ),
+        Lyric(
+          startTime: const Duration(seconds: 10),
+          endTime: const Duration(seconds: 20),
+          text: 'b',
+        ),
+        Lyric(startTime: const Duration(seconds: 20), text: 'c'),
+      ]);
+
+      for (final ms in [0, 5000, 9999]) {
+        position(media, ms);
+        expect(provider.activeLines.value, {0});
+        expect(provider.currentIndex, 0);
+      }
+      for (final ms in [10000, 15000, 19999]) {
+        position(media, ms);
+        expect(provider.activeLines.value, {1});
+        expect(provider.currentIndex, 1);
+      }
+      position(media, 20000);
+      expect(provider.activeLines.value, {2});
+      expect(provider.currentIndex, 2);
+
+      provider.dispose();
+    });
+
+    test('a gap keeps the previous line lit, as it does today', () async {
+      // A YRC line ends before the next one begins. The row stays lit through
+      // the gap instead of going dark, which is how it rendered before the
+      // active set existed.
+      final (provider, media) = await startWith([
+        Lyric(
+          startTime: Duration.zero,
+          endTime: const Duration(seconds: 3),
+          text: 'a',
+        ),
+        Lyric(
+          startTime: const Duration(seconds: 5),
+          endTime: const Duration(seconds: 8),
+          text: 'b',
+        ),
+      ]);
+
+      position(media, 3500);
+      expect(provider.activeLines.value, {0});
+      position(media, 4999);
+      expect(provider.activeLines.value, {0});
+      position(media, 5000);
+      expect(provider.activeLines.value, {1});
+
+      provider.dispose();
+    });
+
+    test('the last row stays lit past its own end', () async {
+      // A TTML/KRC last line carries a real end. It has no next start to hand
+      // over to, so closing it there would dim the row the list still scrolls
+      // to during the outro. It stays lit until the lyrics change.
+      final (provider, media) = await startWith([
+        Lyric(
+          startTime: Duration.zero,
+          endTime: const Duration(seconds: 3),
+          text: 'a',
+        ),
+        Lyric(
+          startTime: const Duration(seconds: 5),
+          endTime: const Duration(seconds: 8),
+          text: 'b',
+        ),
+      ]);
+
+      position(media, 7999);
+      expect(provider.activeLines.value, {1});
+      position(media, 8000);
+      expect(provider.activeLines.value, {1});
+      position(media, 60000);
+      expect(provider.activeLines.value, {1});
+      expect(provider.currentIndex, 1);
+
+      // New lyrics recompute the set from scratch.
+      await provider.selectCandidate(
+        LyricsResult(
+          lyrics: [
+            Lyric(
+              startTime: Duration.zero,
+              endTime: const Duration(seconds: 3),
+              text: 'a',
+            ),
+          ],
+          source: 'Manual synced',
+        ),
+      );
+      position(media, 4000);
+      expect(provider.activeLines.value, {0});
+
+      provider.dispose();
+    });
+  });
 }
 
 class _SkippingLyricsService extends LyricsService {

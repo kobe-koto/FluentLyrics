@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../models/lyric_model.dart';
 import '../models/setting.dart';
 import '../models/lyric_provider_type.dart';
+import 'active_line_set.dart';
 import 'lyrics_provider_settings.dart';
 import '../services/media_service.dart';
 import '../services/lyrics_request_scope.dart';
@@ -67,8 +68,14 @@ class LyricsProvider with ChangeNotifier {
   LyricsProviderSettings _settings = LyricsProviderSettings.defaults();
 
   Duration _trackOffset = Duration.zero;
-  int _currentIndex = -1;
+  int _focusIndex = -1;
   int _approachingIndex = -1;
+  final ActiveLineSet _activeLines = ActiveLineSet();
+
+  /// Memo for [_activeWindowEnds], keyed on the raw lyrics list identity. It
+  /// is recomputed once per lyrics result, not once per position tick.
+  List<Duration?>? _activeWindowEndsCache;
+  List<Lyric>? _activeWindowEndsSource;
   Timer? _lineBoundaryTimer;
   final Stopwatch _positionClock = Stopwatch()..start();
 
@@ -213,7 +220,20 @@ class LyricsProvider with ChangeNotifier {
   Duration get globalOffset =>
       Duration(milliseconds: _settings.globalOffsetMs.current);
   Duration get trackOffset => _trackOffset;
-  int get currentIndex => _currentIndex;
+
+  /// The focus row: the last line that has started, clamped, or -1. Scroll
+  /// targeting ([LyricsScreen]) and the lyrics stream writer follow this one
+  /// row, as do the interlude helpers below.
+  ///
+  /// It is not the highlight. Lyrics may overlap, so [activeLines] can hold
+  /// several rows. The focus row is always among them: no later line has
+  /// started, so its window reaches at least the next line's start, and the
+  /// last row has no end at all.
+  int get currentIndex => _focusIndex;
+
+  /// Rows whose own time window covers the current position. Highlight source
+  /// for the list; notifies only when the membership changes.
+  ActiveLineSet get activeLines => _activeLines;
 
   /// The row after the current one while it is within the line lead-in of
   /// starting, else -1. It comes into focus early so it is clear on time.
@@ -326,7 +346,7 @@ class LyricsProvider with ChangeNotifier {
   }
 
   bool get isInterlude {
-    return LyricsDisplayHelper.isInterlude(lyrics, _currentIndex);
+    return LyricsDisplayHelper.isInterlude(lyrics, _focusIndex);
   }
 
   double get interludeProgress {
@@ -415,7 +435,7 @@ class LyricsProvider with ChangeNotifier {
   double interludeProgressForPosition(Duration position) {
     return LyricsDisplayHelper.interludeProgressForPosition(
       lyrics: lyrics,
-      currentIndex: _currentIndex,
+      currentIndex: _focusIndex,
       position: position,
       globalOffset: globalOffset,
       trackOffset: _trackOffset,
@@ -426,7 +446,7 @@ class LyricsProvider with ChangeNotifier {
   Duration get interludeDuration {
     return LyricsDisplayHelper.interludeDuration(
       lyrics: lyrics,
-      currentIndex: _currentIndex,
+      currentIndex: _focusIndex,
       interludeOffset: _interludeOffset,
     );
   }
@@ -1676,16 +1696,17 @@ class LyricsProvider with ChangeNotifier {
   }
 
   bool _updateIndices() {
-    final previousIndex = _currentIndex;
+    final previousIndex = _focusIndex;
     final previousApproaching = _approachingIndex;
     // Unsynced lines share one timestamp, so a search would pin the index on
     // the last row and notify on the first position tick. Progressive scroll
     // follows currentPositionNotifier and must not rebuild the list. The
     // experimental strip flag uses that path without mutating stored lyrics.
     if (!_hasTimedLines) {
-      _currentIndex = -1;
+      _focusIndex = -1;
       _approachingIndex = -1;
-      return previousIndex != _currentIndex ||
+      _updateActiveLines(null);
+      return previousIndex != _focusIndex ||
           previousApproaching != _approachingIndex;
     }
 
@@ -1705,16 +1726,94 @@ class LyricsProvider with ChangeNotifier {
       }
     }
 
-    _currentIndex = matchedIndex;
+    _focusIndex = matchedIndex;
+    _updateActiveLines(adjustedPosition);
     final until = _untilNextLine(adjustedPosition);
     _approachingIndex = until != null && until <= _lineLeadIn
-        ? _currentIndex + 1
+        ? _focusIndex + 1
         : -1;
-    final indexChanged = previousIndex != _currentIndex;
+    final indexChanged = previousIndex != _focusIndex;
     if (indexChanged) {
       _fireResync(_currentPosition);
     }
     return indexChanged || previousApproaching != _approachingIndex;
+  }
+
+  /// Recomputes [activeLines] for [adjustedPosition], or clears it when there
+  /// is no timed line to show.
+  ///
+  /// Each row keeps its own window, so an overlapping line stays active until
+  /// its own end even after the next one has started. [ActiveLineSet] drops a
+  /// tick that leaves the membership unchanged, so this is cheap to run on
+  /// every position poll.
+  void _updateActiveLines(Duration? adjustedPosition) {
+    if (adjustedPosition == null) {
+      _activeLines.update(const <int>{});
+      return;
+    }
+    final lines = _lyricsResult.lyrics;
+    final ends = _activeWindowEnds();
+    final active = <int>{};
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].startTime > adjustedPosition) break;
+      final end = ends[i];
+      if (end == null || adjustedPosition < end) active.add(i);
+    }
+    _activeLines.update(active);
+  }
+
+  /// When each line stops being lit, indexed like [_lyricsResult.lyrics].
+  ///
+  /// A row is lit from its start until the later of its own end and the next
+  /// line's start, so both halves of the model hold:
+  ///
+  /// - Overlapping lines (`end > next start`) each stay lit for their own
+  ///   duration, so a duet answer and the line it answers are lit together.
+  /// - Non-overlapping lines (`end <= next start`) behave as before: the row
+  ///   stays lit through the gap until the next line starts, so a line never
+  ///   goes dark mid-track.
+  ///
+  /// [Lyric.effectiveEndTime] is used, so a background vocal that outlasts its
+  /// main line keeps the row lit. A missing or unusable end (zero length, end
+  /// before start) falls back to the next start. Lines sharing a start are lit
+  /// together, so an equal start is skipped rather than closing the window at
+  /// once.
+  ///
+  /// The last row has no next start to hand over to, so it is lit from its
+  /// start until the track or the lyrics change, whatever its own end says.
+  /// That is how it rendered before the active set existed; closing it at its
+  /// own end would dim the row the list is still scrolled to during the outro.
+  ///
+  /// The result is memoized on the lyrics list identity: this runs on every
+  /// position tick and on every boundary-timer arm, and the times only change
+  /// with the lyrics result.
+  List<Duration?> _activeWindowEnds() {
+    final lines = _lyricsResult.lyrics;
+    final cached = _activeWindowEndsCache;
+    if (cached != null && identical(_activeWindowEndsSource, lines)) {
+      return cached;
+    }
+    final ends = List<Duration?>.filled(lines.length, null);
+    final lastIndex = lines.length - 1;
+    Duration? nextStart;
+    for (var i = lastIndex; i >= 0; i--) {
+      final line = lines[i];
+      // No next start for the last row, and nothing after it to close it: its
+      // own end is deliberately not used, so `end` stays null and the row is
+      // lit until the lyrics change.
+      var end = nextStart;
+      final ownEnd = line.effectiveEndTime;
+      if (i != lastIndex && ownEnd != null && ownEnd > line.startTime) {
+        if (end == null || ownEnd > end) end = ownEnd;
+      }
+      ends[i] = end;
+      if (i > 0 && line.startTime > lines[i - 1].startTime) {
+        nextStart = line.startTime;
+      }
+    }
+    _activeWindowEndsSource = lines;
+    _activeWindowEndsCache = ends;
+    return ends;
   }
 
   bool get _hasTimedLines =>
@@ -1731,7 +1830,7 @@ class LyricsProvider with ChangeNotifier {
   /// Time until the row after the current one starts, or null when there is
   /// none.
   Duration? _untilNextLine(Duration adjustedPosition) {
-    final next = _currentIndex + 1;
+    final next = _focusIndex + 1;
     if (next >= _lyricsResult.lyrics.length) return null;
     final until = _lyricsResult.lyrics[next].startTime - adjustedPosition;
     return until > Duration.zero ? until : null;
@@ -1741,12 +1840,34 @@ class LyricsProvider with ChangeNotifier {
     _lineBoundaryTimer?.cancel();
     _lineBoundaryTimer = null;
     if (_disposed || !_isPlaying || !_hasTimedLines) return;
-    final until = _untilNextLine(_adjustedPosition);
-    if (until == null) return;
+    final adjustedPosition = _adjustedPosition;
+    Duration? wait;
+
+    void consider(Duration candidate) {
+      if (candidate <= Duration.zero) return;
+      final current = wait;
+      if (current == null || candidate < current) wait = candidate;
+    }
+
     // The earlier of: the next row starting to approach, or it starting.
-    final approachIn = until - _lineLeadIn;
-    final wait = approachIn > Duration.zero ? approachIn : until;
-    _lineBoundaryTimer = Timer(wait, () {
+    final until = _untilNextLine(adjustedPosition);
+    if (until != null) {
+      final approachIn = until - _lineLeadIn;
+      consider(approachIn > Duration.zero ? approachIn : until);
+    }
+    // An active row's own end, so a row that overlaps the next one drops its
+    // highlight on time instead of at the following position poll.
+    final ends = _activeWindowEnds();
+    for (final index in _activeLines.value) {
+      if (index < 0 || index >= ends.length) continue;
+      final end = ends[index];
+      if (end == null) continue;
+      consider(end - adjustedPosition);
+    }
+
+    final next = wait;
+    if (next == null) return;
+    _lineBoundaryTimer = Timer(next, () {
       _lineBoundaryTimer = null;
       if (_disposed || !_isPlaying) return;
       // Extrapolate like the platform tickers do: last position plus the wall
@@ -1822,6 +1943,7 @@ class LyricsProvider with ChangeNotifier {
     positionResyncNotifier.dispose();
     resyncGenerationNotifier.dispose();
     artworkUrlsNotifier.dispose();
+    _activeLines.dispose();
     super.dispose();
   }
 }

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../i18n/strings.g.dart';
 import '../../../models/lyric_model.dart';
 import '../../../models/lyric_provider_type.dart';
+import '../../../providers/active_line_set.dart';
 import '../../../providers/lyrics_provider.dart';
 import '../../../utils/interlude_indicator_helper.dart';
 import '../../lyric_line.dart';
@@ -274,7 +275,10 @@ class _LyricsListState extends State<LyricsList> {
                 }
 
                 final lyric = lyrics[index];
-                final isHighlighted = index == currentIndex;
+                // The focus row drives scroll targeting, prerendering and the
+                // interlude; the highlight comes from the row's own time
+                // window, which can overlap its neighbours.
+                final isFocus = index == currentIndex;
                 final isPrerendered = (index - currentIndex).abs() == 1;
                 final isApproaching = index == provider.approachingIndex;
                 final distance = (index - currentIndex).toDouble();
@@ -284,10 +288,12 @@ class _LyricsListState extends State<LyricsList> {
                     (lyric.inlineParts?.isNotEmpty ?? false) ||
                     (lyric.backgroundParts?.isNotEmpty ?? false);
                 final isBlankLine = lyric.text.trim().isEmpty;
+                // A blank row standing in for a gap keeps the interlude
+                // indicator for as long as it is the focus, whatever its own
+                // window says.
+                final isInterludeFocus = isFocus && isInterlude && isBlankLine;
                 final showInterludeIndicator =
-                    isHighlighted &&
-                    isInterlude &&
-                    isBlankLine &&
+                    isInterludeFocus &&
                     InterludeIndicatorHelper.shouldDisplay(
                       provider.interludeDuration,
                     );
@@ -305,68 +311,81 @@ class _LyricsListState extends State<LyricsList> {
                   index: index,
                   notifier: _inViewport,
                   builder: (context, inViewport) {
-                    final line = hasRichInlineParts
-                        ? _RichLineResyncBridge(
-                            positionListenable: provider.positionResyncNotifier,
-                            generationListenable:
-                                provider.resyncGenerationNotifier,
-                            // The approaching row already plays its words, so
-                            // it holds a resync snapshot like the current one.
-                            subscribeToResync: isHighlighted || isApproaching,
-                            fallbackPosition: provider.currentPosition,
-                            builder: (context, currentPosition, generation) {
-                              return _buildLyricLine(
+                    return _ActiveLineBuilder(
+                      index: index,
+                      notifier: provider.activeLines,
+                      builder: (context, isActive) {
+                        final isHighlighted = isActive || isInterludeFocus;
+                        final line = hasRichInlineParts
+                            ? _RichLineResyncBridge(
+                                positionListenable:
+                                    provider.positionResyncNotifier,
+                                generationListenable:
+                                    provider.resyncGenerationNotifier,
+                                // Every sounding row plays its words, so each
+                                // active one holds a resync snapshot, as does
+                                // the approaching row.
+                                subscribeToResync:
+                                    isHighlighted || isApproaching,
+                                fallbackPosition: provider.currentPosition,
+                                builder:
+                                    (context, currentPosition, generation) {
+                                      return _buildLyricLine(
+                                        lyric: lyric,
+                                        isHighlighted: isHighlighted,
+                                        isFocus: isFocus,
+                                        isPrerendered: isPrerendered,
+                                        isApproaching: isApproaching,
+                                        distance: distance,
+                                        inViewport: inViewport,
+                                        currentPosition: currentPosition,
+                                        resyncGeneration: generation,
+                                      );
+                                    },
+                              )
+                            : _buildLyricLine(
                                 lyric: lyric,
                                 isHighlighted: isHighlighted,
+                                isFocus: isFocus,
                                 isPrerendered: isPrerendered,
                                 isApproaching: isApproaching,
                                 distance: distance,
                                 inViewport: inViewport,
-                                currentPosition: currentPosition,
-                                resyncGeneration: generation,
+                                currentPosition: provider.currentPosition,
                               );
-                            },
-                          )
-                        : _buildLyricLine(
-                            lyric: lyric,
-                            isHighlighted: isHighlighted,
-                            isPrerendered: isPrerendered,
-                            isApproaching: isApproaching,
-                            distance: distance,
-                            inViewport: inViewport,
-                            currentPosition: provider.currentPosition,
-                          );
-                    return GestureDetector(
-                      onDoubleTap: provider.controlAbility.canSeek
-                          ? () => provider.seek(lyric.startTime)
-                          : null,
-                      behavior: HitTestBehavior.translucent,
-                      child: isBlankLine
-                          ? Stack(
-                              children: [
-                                line,
-                                if (showInterludeIndicator)
-                                  Positioned.fill(
-                                    child: ValueListenableBuilder<Duration>(
-                                      valueListenable:
-                                          provider.currentPositionNotifier,
-                                      builder: (context, currentPosition, _) {
-                                        return RepaintBoundary(
-                                          child: InterludeIndicator(
-                                            progress: provider
-                                                .interludeProgressForPosition(
-                                                  currentPosition,
-                                                ),
-                                            duration:
-                                                provider.interludeDuration,
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                              ],
-                            )
-                          : line,
+                        return GestureDetector(
+                          onDoubleTap: provider.controlAbility.canSeek
+                              ? () => provider.seek(lyric.startTime)
+                              : null,
+                          behavior: HitTestBehavior.translucent,
+                          child: isBlankLine
+                              ? Stack(
+                                  children: [
+                                    line,
+                                    if (showInterludeIndicator)
+                                      Positioned.fill(
+                                        child: ValueListenableBuilder<Duration>(
+                                          valueListenable:
+                                              provider.currentPositionNotifier,
+                                          builder: (context, currentPosition, _) {
+                                            return RepaintBoundary(
+                                              child: InterludeIndicator(
+                                                progress: provider
+                                                    .interludeProgressForPosition(
+                                                      currentPosition,
+                                                    ),
+                                                duration:
+                                                    provider.interludeDuration,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                  ],
+                                )
+                              : line,
+                        );
+                      },
                     );
                   },
                 );
@@ -386,6 +405,7 @@ class _LyricsListState extends State<LyricsList> {
   Widget _buildLyricLine({
     required Lyric lyric,
     required bool isHighlighted,
+    required bool isFocus,
     required bool isPrerendered,
     required bool isApproaching,
     required double distance,
@@ -397,6 +417,7 @@ class _LyricsListState extends State<LyricsList> {
     return LyricLine(
       lyric: lyric,
       isHighlighted: isHighlighted,
+      isFocus: isFocus,
       isPrerendered: isPrerendered,
       isApproaching: isApproaching,
       distance: distance,
@@ -1230,6 +1251,67 @@ class _InViewportNotifier extends ChangeNotifier {
     _value = next;
     notifyListeners();
   }
+}
+
+/// Builds [builder] with whether [index]'s own time window covers the current
+/// position, rebuilding only when that flag flips for this row.
+///
+/// Lines may overlap, so several rows are active at once and the membership
+/// changes without the provider notifying (a tick that only closes one row's
+/// window). The row hears [ActiveLineSet] itself, so the list does not rebuild
+/// for it.
+class _ActiveLineBuilder extends StatefulWidget {
+  final int index;
+  final ActiveLineSet notifier;
+  final Widget Function(BuildContext context, bool isActive) builder;
+
+  const _ActiveLineBuilder({
+    required this.index,
+    required this.notifier,
+    required this.builder,
+  });
+
+  @override
+  State<_ActiveLineBuilder> createState() => _ActiveLineBuilderState();
+}
+
+class _ActiveLineBuilderState extends State<_ActiveLineBuilder> {
+  late bool _isActive;
+
+  @override
+  void initState() {
+    super.initState();
+    _isActive = widget.notifier.contains(widget.index);
+    widget.notifier.addListener(_handleChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ActiveLineBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.notifier != widget.notifier ||
+        oldWidget.index != widget.index) {
+      oldWidget.notifier.removeListener(_handleChanged);
+      widget.notifier.addListener(_handleChanged);
+      _isActive = widget.notifier.contains(widget.index);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.notifier.removeListener(_handleChanged);
+    super.dispose();
+  }
+
+  void _handleChanged() {
+    final next = widget.notifier.contains(widget.index);
+    if (next == _isActive) return;
+    setState(() {
+      _isActive = next;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _isActive);
 }
 
 /// Builds [builder] with a fresh boolean indicating whether [index] is in the

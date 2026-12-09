@@ -3,6 +3,7 @@ import 'package:fluent_lyrics/i18n/strings.g.dart';
 import 'package:fluent_lyrics/models/lyric_model.dart';
 import 'package:fluent_lyrics/models/lyric_provider_type.dart';
 import 'package:fluent_lyrics/models/setting.dart';
+import 'package:fluent_lyrics/providers/active_line_set.dart';
 import 'package:fluent_lyrics/providers/lyrics_provider.dart';
 import 'package:fluent_lyrics/screens/lyrics_screen.dart';
 import 'package:fluent_lyrics/services/lyrics_service.dart';
@@ -236,6 +237,17 @@ class _ScreenTestLyricsProvider extends LyricsProvider {
         cacheService: LyricsCacheService(),
       );
 
+  /// Rows highlighted by their own window. The fakes here have no position
+  /// feed, so each mirrors its single focus row into the set by hand, which is
+  /// what the provider computes from the position for non-overlapping lines.
+  final ActiveLineSet activeLineSet = ActiveLineSet({10});
+
+  @override
+  ActiveLineSet get activeLines => activeLineSet;
+
+  void showOnly(int index) =>
+      activeLineSet.update(index < 0 ? const <int>{} : {index});
+
   static final List<Lyric> _testLyrics = List.generate(
     20,
     (index) => Lyric(
@@ -378,6 +390,7 @@ class _MutableTrackLyricsProvider extends _ScreenTestLyricsProvider {
     _result = LyricsResult(lyrics: lyrics, source: '', isSynced: true);
     _index = index;
     _loading = false;
+    showOnly(index);
     notifyListeners();
   }
 
@@ -386,6 +399,7 @@ class _MutableTrackLyricsProvider extends _ScreenTestLyricsProvider {
     _result = LyricsResult(lyrics: const [], source: '', isSynced: false);
     _index = -1;
     _loading = true;
+    showOnly(-1);
     notifyListeners();
   }
 }
@@ -419,6 +433,7 @@ class _LandscapeSpaceLyricsProvider extends _ScreenTestLyricsProvider {
     // LyricsScreen fire, which is what re-anchors the list.
     _lyrics = List<Lyric>.of(lyrics);
     _index = index;
+    showOnly(index);
     notifyListeners();
   }
 }

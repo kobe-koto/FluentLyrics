@@ -33,6 +33,7 @@ Widget _harness(
       body: LyricLine(
         lyric: lyric,
         isHighlighted: isHighlighted,
+        isFocus: isHighlighted,
         isPrerendered: false,
         fontSize: 36,
         inactiveScale: 0.85,

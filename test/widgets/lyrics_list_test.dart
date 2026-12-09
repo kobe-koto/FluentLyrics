@@ -2,6 +2,7 @@ import 'package:fluent_lyrics/i18n/strings.g.dart';
 import 'package:fluent_lyrics/models/lyric_model.dart';
 import 'package:fluent_lyrics/models/lyric_provider_type.dart';
 import 'package:fluent_lyrics/models/setting.dart';
+import 'package:fluent_lyrics/providers/active_line_set.dart';
 import 'package:fluent_lyrics/providers/lyrics_provider.dart';
 import 'package:fluent_lyrics/services/lyrics_service.dart';
 import 'package:fluent_lyrics/services/media_service.dart';
@@ -246,6 +247,15 @@ class _TestLyricsProvider extends LyricsProvider {
     isSynced: true,
   );
 
+  /// Rows highlighted by their own time window. The real provider fills this
+  /// from the position; the fakes here set it explicitly.
+  final ActiveLineSet activeLineSet = ActiveLineSet({0});
+
+  @override
+  ActiveLineSet get activeLines => activeLineSet;
+
+  void setActive(Set<int> indexes) => activeLineSet.update(indexes);
+
   @override
   List<Lyric> get lyrics => _testLyrics;
 
@@ -421,6 +431,7 @@ class _InterludeListProvider extends _TestLyricsProvider {
 
   void moveTo(int next) {
     index = next;
+    setActive({next});
     notifyListeners();
   }
 }
@@ -510,6 +521,10 @@ class _ApproachProvider extends _TestLyricsProvider {
 }
 
 class _RunProvider extends _TestLyricsProvider {
+  _RunProvider() {
+    setActive({index});
+  }
+
   static Lyric _line(String text, int start) {
     final words = text.split(' ');
     return Lyric(
@@ -548,8 +563,40 @@ class _RunProvider extends _TestLyricsProvider {
 
   void moveTo(int next) {
     index = next;
+    setActive({next});
     notifyListeners();
   }
+}
+
+/// Rows whose highlight comes from [activeLines] alone: [index] is the focus
+/// row the list scrolls to, which is not the same as the highlighted set once
+/// lines overlap.
+class _WindowListProvider extends _TestLyricsProvider {
+  _WindowListProvider(
+    this._lines, {
+    required this.index,
+    required Set<int> active,
+    this.position = Duration.zero,
+  }) : _result = LyricsResult(lyrics: _lines, source: '', isSynced: true) {
+    setActive(active);
+  }
+
+  final List<Lyric> _lines;
+  final LyricsResult _result;
+  final Duration position;
+  int index;
+
+  @override
+  List<Lyric> get lyrics => _lines;
+
+  @override
+  LyricsResult get lyricsResult => _result;
+
+  @override
+  int get currentIndex => index;
+
+  @override
+  Duration get currentPosition => position;
 }
 
 final Finder _blankLine = find.byWidgetPredicate(
@@ -1447,5 +1494,255 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     provider.dispose();
+  });
+
+  group('active line windows', () {
+    LyricLine row(WidgetTester tester, String text) => tester.widget<LyricLine>(
+      find.byWidgetPredicate((w) => w is LyricLine && w.lyric.text == text),
+    );
+
+    testWidgets(
+      'overlapping rows highlight together, each for its own window',
+      (tester) async {
+        LocaleSettings.setLocaleSync(AppLocale.en);
+        final provider = _WindowListProvider(
+          [
+            Lyric(
+              startTime: Duration.zero,
+              endTime: const Duration(seconds: 10),
+              text: 'Lead line',
+            ),
+            Lyric(
+              startTime: const Duration(seconds: 5),
+              endTime: const Duration(seconds: 12),
+              text: 'Echo line',
+            ),
+            Lyric(
+              startTime: const Duration(seconds: 20),
+              endTime: const Duration(seconds: 30),
+              text: 'After line',
+            ),
+          ],
+          index: 1,
+          active: {0, 1},
+          position: const Duration(seconds: 6),
+        );
+
+        await tester.pumpWidget(
+          _buildHarness(
+            provider: provider,
+            width: 400,
+            height: 480,
+            onViewportResized: () {},
+          ),
+        );
+        await tester.pump();
+
+        expect(row(tester, 'Lead line').isHighlighted, isTrue);
+        expect(row(tester, 'Echo line').isHighlighted, isTrue);
+        expect(row(tester, 'After line').isHighlighted, isFalse);
+        // Scroll targeting still follows the newest line.
+        expect(row(tester, 'Echo line').distance, 0);
+        expect(row(tester, 'Lead line').distance, -1);
+
+        // An active-set change does not rebuild the list: rows hear it
+        // themselves. A row that did not flip keeps its widget instance, and
+        // the untouched row proves the item builder did not rerun.
+        final untouched = row(tester, 'After line');
+        provider.setActive({1});
+        await tester.pump();
+        expect(row(tester, 'Lead line').isHighlighted, isFalse);
+        expect(row(tester, 'Echo line').isHighlighted, isTrue);
+        expect(identical(row(tester, 'After line'), untouched), isTrue);
+
+        provider.setActive({0, 1});
+        await tester.pump();
+        expect(row(tester, 'Lead line').isHighlighted, isTrue);
+        expect(identical(row(tester, 'After line'), untouched), isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        provider.dispose();
+      },
+    );
+
+    testWidgets('the last row stays highlighted through the outro', (
+      tester,
+    ) async {
+      LocaleSettings.setLocaleSync(AppLocale.en);
+      // The provider keeps the final row lit past its own end (it has no next
+      // start to hand over to), so the row the list is still scrolled to does
+      // not dim while the track plays out.
+      final provider = _WindowListProvider(
+        [
+          Lyric(
+            startTime: Duration.zero,
+            endTime: const Duration(seconds: 10),
+            text: 'Lead line',
+          ),
+          Lyric(
+            startTime: const Duration(seconds: 5),
+            endTime: const Duration(seconds: 20),
+            text: 'Echo line',
+          ),
+        ],
+        index: 1,
+        active: {1},
+        position: const Duration(seconds: 25),
+      );
+
+      await tester.pumpWidget(
+        _buildHarness(
+          provider: provider,
+          width: 400,
+          height: 480,
+          onViewportResized: () {},
+        ),
+      );
+      await tester.pump();
+
+      expect(row(tester, 'Lead line').isHighlighted, isFalse);
+      expect(row(tester, 'Echo line').isHighlighted, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      provider.dispose();
+    });
+
+    testWidgets('non-overlapping lyrics keep one highlighted row', (
+      tester,
+    ) async {
+      LocaleSettings.setLocaleSync(AppLocale.en);
+      final provider = _WindowListProvider(
+        [
+          Lyric(
+            startTime: Duration.zero,
+            endTime: const Duration(seconds: 5),
+            text: 'Before',
+          ),
+          Lyric(
+            startTime: const Duration(seconds: 5),
+            endTime: const Duration(seconds: 10),
+            text: 'Current',
+          ),
+          Lyric(
+            startTime: const Duration(seconds: 10),
+            endTime: const Duration(seconds: 15),
+            text: 'After',
+          ),
+        ],
+        index: 1,
+        active: {1},
+        position: const Duration(seconds: 7),
+      );
+
+      await tester.pumpWidget(
+        _buildHarness(
+          provider: provider,
+          width: 400,
+          height: 480,
+          onViewportResized: () {},
+        ),
+      );
+      await tester.pump();
+
+      expect(row(tester, 'Before').isHighlighted, isFalse);
+      expect(row(tester, 'Current').isHighlighted, isTrue);
+      expect(row(tester, 'After').isHighlighted, isFalse);
+      expect(row(tester, 'Current').distance, 0);
+      expect(row(tester, 'Before').distance, -1);
+      expect(row(tester, 'After').distance, 1);
+      expect(row(tester, 'Before').isPrerendered, isTrue);
+      expect(row(tester, 'After').isPrerendered, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      provider.dispose();
+    });
+
+    testWidgets('two active rows settle and stop moving', (tester) async {
+      // Outfit lays a line of placeholders (rich text) out about a pixel
+      // taller than plain text, which the default test font does not.
+      await tester.runAsync(() async {
+        final loader = FontLoader('Outfit')
+          ..addFont(
+            rootBundle.load('assets/fonts/Outfit/VariableFont_wght.ttf'),
+          );
+        await loader.load();
+      });
+      LocaleSettings.setLocaleSync(AppLocale.en);
+
+      Lyric line(String text, int start, int end) {
+        final words = text.split(' ');
+        return Lyric(
+          startTime: Duration(milliseconds: start),
+          endTime: Duration(milliseconds: end),
+          text: text,
+          inlineParts: [
+            for (final (i, w) in words.indexed)
+              LyricInlinePart(
+                startTime: Duration(milliseconds: start + i * 300),
+                endTime: Duration(milliseconds: start + i * 300 + 300),
+                text: i == words.length - 1 ? w : '$w ',
+              ),
+          ],
+        );
+      }
+
+      // The second line starts while the first is still sung.
+      final provider = _WindowListProvider(
+        [
+          line('Lead line singing on', 0, 6000),
+          line('Echo line', 3000, 9000),
+          line('After line', 9000, 12000),
+        ],
+        index: 1,
+        active: {0, 1},
+        position: const Duration(milliseconds: 4000),
+      );
+
+      await tester.pumpWidget(
+        _buildHarness(
+          provider: provider,
+          width: 400,
+          height: 900,
+          onViewportResized: () {},
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Map<String, double> heights() => {
+        for (final e in find.byType(LyricLine).evaluate())
+          (e.widget as LyricLine).lyric.text:
+              (e.renderObject! as RenderBox).size.height,
+      };
+
+      // Both rows stay highlighted for the whole overlap.
+      expect(row(tester, 'Lead line singing on').isHighlighted, isTrue);
+      expect(row(tester, 'Echo line').isHighlighted, isTrue);
+
+      for (var f = 0; f < 40; f++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final settled = heights();
+      for (var f = 0; f < 60; f++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        for (final entry in heights().entries) {
+          final before = settled[entry.key];
+          if (before == null) continue;
+          expect(
+            entry.value,
+            closeTo(before, 0.05),
+            reason: '${entry.key} after $f frames',
+          );
+        }
+      }
+
+      // The older row's window ends: it drops out on its own.
+      provider.setActive({1});
+      await tester.pump();
+      expect(row(tester, 'Lead line singing on').isHighlighted, isFalse);
+      expect(row(tester, 'Echo line').isHighlighted, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      provider.dispose();
+    });
   });
 }

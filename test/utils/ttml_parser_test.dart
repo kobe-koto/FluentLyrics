@@ -251,4 +251,42 @@ void main() {
     expect(TtmlParser.parse('not xml at all'), isEmpty);
     expect(TtmlParser.parse(''), isEmpty);
   });
+
+  // Two lines of "Die With a Smile" (Lady Gaga & Bruno Mars) as Unison serves
+  // them: a duet answer starts while the previous line is still sung.
+  test('an overlapping line end is kept instead of clipped', () {
+    final lines = TtmlParser.parse(
+      _doc(
+        '<p begin="1:41.419" end="1:46.107" ttm:agent="v1">'
+        '<span begin="1:41.419" end="1:41.589">And</span> '
+        '<span begin="1:41.589" end="1:41.972">our</span> '
+        '<span begin="1:41.972" end="1:42.433">love\'s</span> '
+        '<span begin="1:42.526" end="1:42.743">the</span> '
+        '<span begin="1:42.743" end="1:43.063">only</span> '
+        '<span begin="1:43.063" end="1:43.650">war</span> '
+        '<span begin="1:43.860" end="1:44.185">worth</span> '
+        '<span begin="1:44.185" end="1:44.628">figh</span>'
+        '<span begin="1:44.628" end="1:44.910">ting</span> '
+        '<span begin="1:44.910" end="1:46.107">for</span></p>'
+        '<p begin="1:43.860" end="1:46.107" ttm:agent="v2">'
+        '<span begin="1:43.860" end="1:44.185">Worth</span> '
+        '<span begin="1:44.185" end="1:44.629">figh</span>'
+        '<span begin="1:44.629" end="1:44.910">ting</span> '
+        '<span begin="1:44.910" end="1:46.107">for</span></p>',
+      ),
+    );
+
+    expect(lines, hasLength(2));
+    expect(lines[0].text, "And our love's the only war worth fighting for");
+    expect(lines[1].text, 'Worth fighting for');
+    expect(lines[0].startTime.inMilliseconds, 101419);
+    expect(lines[0].endTime!.inMilliseconds, 106107);
+    expect(lines[1].startTime.inMilliseconds, 103860);
+    expect(lines[1].endTime!.inMilliseconds, 106107);
+    expect(
+      lines[0].endTime!,
+      greaterThan(lines[1].startTime),
+      reason: 'the duet answer starts before the first line ends',
+    );
+  });
 }
