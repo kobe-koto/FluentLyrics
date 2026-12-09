@@ -154,7 +154,9 @@
       "globalOffsetSubtitle": "为所有歌词设置默认偏移 (例如设备存在音频延迟)。",
       "globalOffsetReset": "重置为 0 秒",
       "trimTitle": "修剪元数据行",
-      "trimSubtitle": "尝试从选定源中移除制作人员/元数据行。"
+      "trimSubtitle": "尝试从选定源中移除制作人员/元数据行。",
+      "reduceMotion": "减少动态效果",
+      "reduceMotionSubtitle": "关闭时，高亮以一道柔和的光带扫过整行：光带跟随每个字的时长，字符经过时逐个上浮，长音会轻微放大并发光。开启后改用更简洁的动画：每个词独立上浮，只有较长的词才会逐字擦除。"
     },
     "cache": {
       "sectionTitle": "缓存管理",
@@ -197,8 +199,6 @@
       "richInlineFixSubtitle": "为 rich inline 歌词启用字体大小调整 (除以 0.9)。可修复某些字体或设备上的对齐问题。",
       "annotationFix": "注音汉字字号错位修复",
       "annotationFixSubtitle": "对有注音（ruby）标注的普通歌词行中的汉字启用字号调整（除以 0.9）。当注音基字比周围假名更小时使用。",
-      "lineWideRichWipe": "整行逐字擦除",
-      "lineWideRichWipeSubtitle": "高亮以一道柔和的光带扫过整行,而非逐词独立擦除。扫过速度跟随每个字的时长,字符在光带经过时逐个上浮,长音会轻微放大并发光。",
       "stripTimestamps": "渲染前清除全部时间戳",
       "stripTimestampsSubtitle": "渲染前清掉行和逐字时间戳，让已同步歌词走非同步路径。不会改动缓存或已下载的歌词。"
     },

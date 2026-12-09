@@ -366,6 +366,8 @@ class Translations$settings$lyricConfig$zh_TW extends Translations$settings$lyri
 	@override String get globalOffsetReset => '重設為 0 秒';
 	@override String get trimTitle => '修剪中繼資料行';
 	@override String get trimSubtitle => '嘗試從選定來源中移除製作人員/中繼資料行。';
+	@override String get reduceMotion => '減少動態效果';
+	@override String get reduceMotionSubtitle => '關閉時，高亮以一道柔和的光帶掃過整行：光帶跟隨每個字的時長，字元經過時逐個上浮，長音會輕微放大並發光。開啟後改用更簡潔的動畫：每個詞獨立上浮，只有較長的詞才會逐字擦除。';
 }
 
 // Path: settings.cache
@@ -422,8 +424,6 @@ class Translations$settings$experimental$zh_TW extends Translations$settings$exp
 	@override String get richInlineFixSubtitle => '為 rich inline 歌詞啟用字型大小調整 (除以 0.9)。可修復某些字型或裝置上的對齊問題。';
 	@override String get annotationFix => '注音漢字字型大小錯位修正';
 	@override String get annotationFixSubtitle => '對有注音（ruby）標註的普通歌詞行中的漢字啟用字型大小調整（除以 0.9）。當注音基字比周圍假名更小時使用。';
-	@override String get lineWideRichWipe => '整行逐字擦除';
-	@override String get lineWideRichWipeSubtitle => '高亮以一道柔和的光帶掃過整行,而非逐詞獨立擦除。掃過速度跟隨每個字的時長,字元在光帶經過時逐個上浮,長音會輕微放大並發光。';
 	@override String get stripTimestamps => '渲染前清除全部時間戳';
 	@override String get stripTimestampsSubtitle => '渲染前清掉行和逐字時間戳，讓已同步歌詞走非同步路徑。不會改動快取或已下載的歌詞。';
 }

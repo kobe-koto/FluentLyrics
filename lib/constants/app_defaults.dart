@@ -5,6 +5,7 @@ class AppDefaults {
   static const int landscapeLeadingSpace = 30;
   static const int richSyncThresholdMs = 800;
   static const int lineLeadInMs = 600;
+  static const bool reduceMotion = false;
   static const bool annotationEnabled = false;
   static const int annotationBias = 500;
   static const bool kanjiReadingSplitEnabled = false;
@@ -51,7 +52,6 @@ class AppDefaults {
   static const bool backgroundMotionEnabled = true;
   static const bool experimentalRichInlineFontSizeGlitching = false;
   static const bool experimentalAnnotationFontSizeGlitching = false;
-  static const bool experimentalLineWideRichWipe = false;
   static const bool experimentalStripTimestampsBeforeRender = false;
   static const bool trayEnabled = false;
   static const bool hideToTrayOnClose = false;

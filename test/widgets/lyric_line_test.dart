@@ -28,7 +28,7 @@ Widget _buildHarness({
         translationHighlightOnly: translationHighlightOnly,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: false,
+        reduceMotion: true,
         adjustedPosition: Duration.zero,
         isPlaying: false,
       ),
@@ -68,7 +68,7 @@ Widget _buildRichHarness({
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: false,
+        reduceMotion: true,
         adjustedPosition: partDuration,
         isPlaying: false,
         richSyncThreshold: richSyncThreshold,
@@ -109,7 +109,7 @@ Widget _buildLineWideHarness({
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: true,
+        reduceMotion: false,
         adjustedPosition: adjustedPosition,
         isPlaying: isPlaying,
       ),
@@ -148,7 +148,7 @@ Widget _buildGappedLineWideHarness({required Duration adjustedPosition}) {
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: true,
+        reduceMotion: false,
         adjustedPosition: adjustedPosition,
         isPlaying: false,
       ),
@@ -184,7 +184,7 @@ Widget _buildAnnotatedHarnessWith({
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching:
             experimentalAnnotationFontSizeGlitching,
-        experimentalLineWideRichWipe: false,
+        reduceMotion: true,
         adjustedPosition: Duration.zero,
         isPlaying: false,
       ),
@@ -225,7 +225,7 @@ Widget _buildRichAnnotatedHarness() {
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: false,
+        reduceMotion: true,
         adjustedPosition: const Duration(seconds: 1),
         isPlaying: false,
       ),
@@ -273,17 +273,119 @@ Widget _buildMultiPartAnnotatedHarness() {
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: false,
+        reduceMotion: true,
         isPlaying: false,
       ),
     ),
   );
 }
 
+Lyric _motionLyric({
+  Duration partDuration = const Duration(milliseconds: 300),
+  List<FuriganaAnnotation>? annotations,
+}) {
+  return Lyric(
+    startTime: Duration.zero,
+    text: annotations == null ? 'Hello world' : '青空に月光',
+    translation: '你好',
+    inlineParts: annotations == null
+        ? [
+            LyricInlinePart(
+              startTime: Duration.zero,
+              endTime: partDuration,
+              text: 'Hello ',
+            ),
+            LyricInlinePart(
+              startTime: partDuration,
+              endTime: partDuration * 2,
+              text: 'world',
+            ),
+          ]
+        : [
+            LyricInlinePart(
+              startTime: Duration.zero,
+              endTime: partDuration,
+              text: '青空に',
+            ),
+            LyricInlinePart(
+              startTime: partDuration,
+              endTime: partDuration * 2,
+              text: '月光',
+            ),
+          ],
+    annotations: annotations,
+  );
+}
+
+Widget _buildMotionHarness({
+  required bool reduceMotion,
+  Duration adjustedPosition = const Duration(milliseconds: 150),
+  Duration partDuration = const Duration(milliseconds: 300),
+  Duration richSyncThreshold = const Duration(milliseconds: 800),
+  List<FuriganaAnnotation>? annotations,
+}) {
+  return MaterialApp(
+    home: Scaffold(
+      body: LyricLine(
+        lyric: _motionLyric(
+          partDuration: partDuration,
+          annotations: annotations,
+        ),
+        isHighlighted: true,
+        isFocus: true,
+        isPrerendered: false,
+        fontSize: 36,
+        inactiveScale: 0.85,
+        translationHighlightOnly: true,
+        experimentalRichInlineFontSizeGlitching: false,
+        experimentalAnnotationFontSizeGlitching: false,
+        reduceMotion: reduceMotion,
+        richSyncThreshold: richSyncThreshold,
+        adjustedPosition: adjustedPosition,
+        isPlaying: false,
+      ),
+    ),
+  );
+}
+
+/// Same line, but without passing [LyricLine.reduceMotion]: the class default
+/// must be the line-wide band.
+Widget _buildDefaultMotionHarness({
+  Duration adjustedPosition = const Duration(milliseconds: 150),
+}) {
+  return MaterialApp(
+    home: Scaffold(
+      body: LyricLine(
+        lyric: _motionLyric(),
+        isHighlighted: true,
+        isFocus: true,
+        isPrerendered: false,
+        fontSize: 36,
+        inactiveScale: 0.85,
+        translationHighlightOnly: true,
+        experimentalRichInlineFontSizeGlitching: false,
+        experimentalAnnotationFontSizeGlitching: false,
+        adjustedPosition: adjustedPosition,
+        isPlaying: false,
+      ),
+    ),
+  );
+}
+
+/// Vertical offset of every lifted part: [_RichPart] moves a reached word up
+/// by 2px in the reduced animation.
+List<double> _liftedPartOffsets(WidgetTester tester) => [
+  for (final container in tester.widgetList<AnimatedContainer>(
+    find.byType(AnimatedContainer),
+  ))
+    if (container.transform != null) container.transform!.entry(1, 3),
+];
+
 void main() {
   _focusTests();
   _leavingTests();
   _approachingTests();
+  _motionModeTests();
 
   testWidgets('translation animates out instead of being removed immediately', (
     tester,
@@ -590,7 +692,7 @@ Widget _buildFocusHarness({
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: false,
+        reduceMotion: true,
         adjustedPosition: Duration.zero,
         isPlaying: false,
       ),
@@ -716,7 +818,7 @@ Widget _buildLeavingHarness({
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: true,
+        reduceMotion: false,
         adjustedPosition: const Duration(milliseconds: 150),
         isPlaying: false,
       ),
@@ -777,7 +879,7 @@ Widget _buildApproachingHarness({required Duration position}) {
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: true,
+        reduceMotion: false,
         adjustedPosition: position,
         isPlaying: true,
       ),
@@ -802,5 +904,94 @@ void _approachingTests() {
     expect(hello.debugPhase, SweepPhase.waiting);
     await tester.pump(const Duration(milliseconds: 200)); // 1100ms
     expect(hello.debugPhase, SweepPhase.band);
+  });
+}
+
+void _motionModeTests() {
+  testWidgets('rich sync defaults to the line-wide band', (tester) async {
+    await tester.pumpWidget(_buildDefaultMotionHarness());
+    await tester.pump();
+
+    expect(find.byType(LineWideLyric), findsOneWidget);
+    // The band sweeps: the first word is under it, the second waits.
+    expect(_lineWidePhases(tester), {
+      'Hello ': SweepPhase.band,
+      'world': SweepPhase.waiting,
+    });
+    // Nothing of the per-part animation is left behind.
+    expect(find.byType(ShaderMask), findsNothing);
+    expect(_liftedPartOffsets(tester), isEmpty);
+    expect(find.text('你好'), findsOneWidget);
+  });
+
+  testWidgets('reduce motion restores the per-part lift-off', (tester) async {
+    await tester.pumpWidget(
+      _buildMotionHarness(
+        reduceMotion: true,
+        richSyncThreshold: const Duration(milliseconds: 100),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(LineWideLyric), findsNothing);
+    // Every part lifts on its own: the first is reached at 150ms, the second
+    // is not, so only one carries the -2px lift.
+    expect(_liftedPartOffsets(tester), [-2.0, 0.0]);
+    expect(find.text('你好'), findsOneWidget);
+  });
+
+  testWidgets('reduce motion swipes only long parts', (tester) async {
+    // Parts below the threshold lift without a progress wipe.
+    await tester.pumpWidget(
+      _buildMotionHarness(
+        reduceMotion: true,
+        richSyncThreshold: const Duration(milliseconds: 800),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(ShaderMask), findsNothing);
+
+    // The same parts above the threshold run the wipe.
+    await tester.pumpWidget(
+      _buildMotionHarness(
+        reduceMotion: true,
+        richSyncThreshold: const Duration(milliseconds: 100),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(ShaderMask), findsWidgets);
+    expect(find.byType(LineWideLyric), findsNothing);
+  });
+
+  testWidgets('annotated rich lines use the line-wide band by default', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _buildMotionHarness(
+        reduceMotion: false,
+        partDuration: const Duration(seconds: 3),
+        annotations: const [
+          FuriganaAnnotation(start: 0, end: 2, reading: 'あおぞら'),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.byType(LineWideLyric), findsOneWidget);
+    expect(find.text('あおぞら'), findsOneWidget);
+  });
+
+  testWidgets('toggling the mode does not shift the row height', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildDefaultMotionHarness());
+    await tester.pump(const Duration(milliseconds: 600));
+    final wide = tester.getSize(find.byType(LyricLine)).height;
+
+    await tester.pumpWidget(_buildMotionHarness(reduceMotion: true));
+    await tester.pump(const Duration(milliseconds: 600));
+    final reduced = tester.getSize(find.byType(LyricLine)).height;
+
+    expect((wide - reduced).abs(), lessThan(1));
   });
 }

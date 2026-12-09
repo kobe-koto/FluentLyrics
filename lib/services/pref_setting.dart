@@ -340,9 +340,9 @@ class PrefSettings {
     read: _readBool,
     write: _writeBool,
   );
-  static final experimentalLineWideRichWipe = PrefSetting<bool>(
-    key: 'experimental_line_wide_rich_wipe',
-    defaultValue: AppDefaults.experimentalLineWideRichWipe,
+  static final reduceMotion = PrefSetting<bool>(
+    key: 'reduce_motion',
+    defaultValue: AppDefaults.reduceMotion,
     read: _readBool,
     write: _writeBool,
   );
@@ -454,7 +454,7 @@ class PrefSettings {
     backgroundMotionEnabled,
     experimentalRichInlineFontSizeGlitching,
     experimentalAnnotationFontSizeGlitching,
-    experimentalLineWideRichWipe,
+    reduceMotion,
     experimentalStripTimestampsBeforeRender,
     trayEnabled,
     hideToTrayOnClose,

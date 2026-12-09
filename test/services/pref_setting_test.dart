@@ -28,6 +28,47 @@ void main() {
     );
   });
 
+  test('reduce motion is mirrored and defaults to off', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await LyricsProviderSettings.load(SettingsService());
+    expect(settings.reduceMotion.current, isFalse);
+    expect(settings.reduceMotion.defaultValue, AppDefaults.reduceMotion);
+    expect(settings.reduceMotion.changed, isFalse);
+
+    SharedPreferences.setMockInitialValues({
+      PrefSettings.reduceMotion.key: true,
+    });
+    final enabled = await LyricsProviderSettings.load(SettingsService());
+    expect(enabled.reduceMotion.current, isTrue);
+    expect(enabled.reduceMotion.changed, isTrue);
+  });
+
+  test('reduce motion round-trips through the service', () async {
+    SharedPreferences.setMockInitialValues({});
+    final service = SettingsService();
+    await service.setReduceMotion(true);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(PrefSettings.reduceMotion.key), isTrue);
+    expect((await service.getReduceMotion()).current, isTrue);
+    expect(PrefSettings.mirrored.contains(PrefSettings.reduceMotion), isTrue);
+  });
+
+  test('the retired experimental line-wide key is no longer read', () async {
+    // A user who had the old opt-in on keeps the default animation; the
+    // orphaned key must not shadow the new setting or crash the load.
+    SharedPreferences.setMockInitialValues({
+      'experimental_line_wide_rich_wipe': true,
+    });
+    final settings = await LyricsProviderSettings.load(SettingsService());
+    expect(settings.reduceMotion.current, isFalse);
+    expect(
+      PrefSettings.mirrored.any(
+        (spec) => spec.key == 'experimental_line_wide_rich_wipe',
+      ),
+      isFalse,
+    );
+  });
+
   test('empty translation targets are stored as unset', () async {
     SharedPreferences.setMockInitialValues({});
     final service = SettingsService();

@@ -183,10 +183,9 @@ class LyricsProviderSettings {
   set experimentalAnnotationFontSizeGlitching(Setting<bool> value) =>
       _set(PrefSettings.experimentalAnnotationFontSizeGlitching, value);
 
-  Setting<bool> get experimentalLineWideRichWipe =>
-      _get(PrefSettings.experimentalLineWideRichWipe);
-  set experimentalLineWideRichWipe(Setting<bool> value) =>
-      _set(PrefSettings.experimentalLineWideRichWipe, value);
+  Setting<bool> get reduceMotion => _get(PrefSettings.reduceMotion);
+  set reduceMotion(Setting<bool> value) =>
+      _set(PrefSettings.reduceMotion, value);
 
   Setting<bool> get experimentalStripTimestampsBeforeRender =>
       _get(PrefSettings.experimentalStripTimestampsBeforeRender);

@@ -40,7 +40,7 @@ Widget _harness(
         translationHighlightOnly: true,
         experimentalRichInlineFontSizeGlitching: false,
         experimentalAnnotationFontSizeGlitching: false,
-        experimentalLineWideRichWipe: lineWide,
+        reduceMotion: !lineWide,
         adjustedPosition: const Duration(milliseconds: 1800),
         isPlaying: false,
       ),
@@ -111,6 +111,32 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('reduce motion keeps the background on per-part wipes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _harness(
+        _lyric(background: _timedBackground),
+        isHighlighted: true,
+        lineWide: false,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    // No line-wide band anywhere, and the sub line lifts part by part.
+    expect(find.byType(LineWideLyric), findsNothing);
+    final lifted = [
+      for (final container in tester.widgetList<AnimatedContainer>(
+        find.descendant(
+          of: find.byType(LyricBackgroundLine),
+          matching: find.byType(AnimatedContainer),
+        ),
+      ))
+        if (container.transform != null) container.transform!.entry(1, 3),
+    ];
+    expect(lifted, [-2.0, 0.0]);
   });
 
   testWidgets('line-wide mode sweeps the background with its own band', (

@@ -70,6 +70,12 @@ class LyricConfigurationSection extends StatelessWidget {
                   resetTooltip: i18n.lineLeadInReset,
                 ),
                 SettingsToggleCard(
+                  title: i18n.reduceMotion,
+                  subtitle: i18n.reduceMotionSubtitle,
+                  value: provider.reduceMotion.current,
+                  onChanged: (value) => provider.setReduceMotion(value),
+                ),
+                SettingsToggleCard(
                   title: i18n.annotation,
                   subtitle: i18n.annotationSubtitle,
                   value: provider.annotationEnabled.current,

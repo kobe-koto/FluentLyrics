@@ -59,7 +59,10 @@ class LyricLine extends StatelessWidget {
   final bool translationHighlightOnly;
   final bool experimentalRichInlineFontSizeGlitching;
   final bool experimentalAnnotationFontSizeGlitching;
-  final bool experimentalLineWideRichWipe;
+
+  /// User setting: fall back from the default line-wide band to the per-part
+  /// lift-off, where only a long part runs a progress wipe.
+  final bool reduceMotion;
 
   /// Rich-sync word segments shorter than this are rendered as a whole instead
   /// of animating a per-word progress wipe. See `_RichPartState`.
@@ -85,7 +88,7 @@ class LyricLine extends StatelessWidget {
     required this.translationHighlightOnly,
     required this.experimentalRichInlineFontSizeGlitching,
     required this.experimentalAnnotationFontSizeGlitching,
-    required this.experimentalLineWideRichWipe,
+    this.reduceMotion = false,
     this.richSyncThreshold = const Duration(
       milliseconds: AppDefaults.richSyncThresholdMs,
     ),
@@ -199,7 +202,7 @@ class LyricLine extends StatelessWidget {
                       builder: (context, rich) => LyricBackgroundLine(
                         parts: _getMergedInlineParts(lyric.backgroundParts!),
                         rich: rich,
-                        lineWide: experimentalLineWideRichWipe,
+                        lineWide: !reduceMotion,
                         adjustedPosition: adjustedPosition,
                         isPlaying: isPlaying,
                         isHighlighted: _wordsActive,
@@ -506,7 +509,7 @@ class LyricLine extends StatelessWidget {
       // the base of the ruby, so annotating a line does not drop rich sync.
       final parts = lyric.inlineParts;
       if (shouldBeRichLine && parts != null && parts.length > 1) {
-        if (experimentalLineWideRichWipe) {
+        if (!reduceMotion) {
           return _buildLineWide(context);
         }
         return _buildRichAnnotatedText(context, annotations, parts);
@@ -529,7 +532,7 @@ class LyricLine extends StatelessWidget {
       );
     }
 
-    if (experimentalLineWideRichWipe) {
+    if (!reduceMotion) {
       return _buildLineWide(context);
     }
 

@@ -744,6 +744,12 @@ class Translations$settings$lyricConfig$en {
 
 	/// en: 'Attempt to remove staff/metadata lines from selected providers.'
 	String get trimSubtitle => 'Attempt to remove staff/metadata lines from selected providers.';
+
+	/// en: 'Reduce Motion'
+	String get reduceMotion => 'Reduce Motion';
+
+	/// en: 'Off sweeps one soft highlight across the whole line: the band follows each word's timing, letters rise as it passes, and long held notes swell and glow. On restores the simpler animation, where each word lifts on its own and only a long word runs a progress wipe.'
+	String get reduceMotionSubtitle => 'Off sweeps one soft highlight across the whole line: the band follows each word\'s timing, letters rise as it passes, and long held notes swell and glow. On restores the simpler animation, where each word lifts on its own and only a long word runs a progress wipe.';
 }
 
 // Path: settings.cache
@@ -876,12 +882,6 @@ class Translations$settings$experimental$en {
 
 	/// en: 'Enable the font size adjustment (divide by 0.9) for the annotated kanji in plain lines. Use this when the ruby base prints smaller than the surrounding kana.'
 	String get annotationFixSubtitle => 'Enable the font size adjustment (divide by 0.9) for the annotated kanji in plain lines. Use this when the ruby base prints smaller than the surrounding kana.';
-
-	/// en: 'Line-Wide Rich Sync Wipe'
-	String get lineWideRichWipe => 'Line-Wide Rich Sync Wipe';
-
-	/// en: 'Sweep one soft highlight across the whole line instead of wiping each word on its own. The sweep follows each word's timing, letters rise one by one as it passes, and long held notes swell and glow.'
-	String get lineWideRichWipeSubtitle => 'Sweep one soft highlight across the whole line instead of wiping each word on its own. The sweep follows each word\'s timing, letters rise one by one as it passes, and long held notes swell and glow.';
 
 	/// en: 'Strip All Timestamps Before Render'
 	String get stripTimestamps => 'Strip All Timestamps Before Render';

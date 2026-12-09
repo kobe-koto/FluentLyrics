@@ -303,11 +303,11 @@ class SettingsService {
         enabled,
       );
 
-  Future<Setting<bool>> getExperimentalLineWideRichWipe() =>
-      readSetting(PrefSettings.experimentalLineWideRichWipe);
+  Future<Setting<bool>> getReduceMotion() =>
+      readSetting(PrefSettings.reduceMotion);
 
-  Future<void> setExperimentalLineWideRichWipe(bool enabled) =>
-      writeSetting(PrefSettings.experimentalLineWideRichWipe, enabled);
+  Future<void> setReduceMotion(bool enabled) =>
+      writeSetting(PrefSettings.reduceMotion, enabled);
 
   Future<Setting<bool>> getExperimentalAnnotationFontSizeGlitching() =>
       readSetting(PrefSettings.experimentalAnnotationFontSizeGlitching);

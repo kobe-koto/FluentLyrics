@@ -143,6 +143,17 @@ Lyrics are not always one line at a time. A Unison TTML `<p>` may start before t
 
 `LyricsList` builds each row inside `_ActiveLineBuilder`, which listens to the active set itself, so a membership change rebuilds only the rows that flipped. `isHighlighted` comes from the set; opacity, blur/focus, `AnimatedScale`, the line-wide band and the rich sweep follow it. Layout stays on the focus row: the vertical padding and the translation reveal key off `distance == 0` (the focus row) in `LyricLine`, because the list only re-anchors on a focus change, and an overlapping row that dropped its highlight mid-track would otherwise change the column height above the focus row and slide the whole list. `distance`, `isPrerendered` and the scroll target also still come from the focus index. A blank row that is the focus keeps the interlude indicator for as long as it is the focus, whatever its own window says.
 
+### Rich sync animation
+
+A rich-sync line (word-level parts, or annotated parts) is painted one of two ways, chosen by the `reduceMotion` setting (`AppDefaults.reduceMotion`, default `false`):
+
+- **Line-wide band (default, `reduceMotion` off).** `LyricLine._buildLineWide` hands the merged parts to `LineWideLyric` (`lib/widgets/line_wide_lyric.dart`, timings in `lib/utils/line_wide_sweep.dart`). One soft band sweeps the whole line, following each word's own timing and carrying across adjacent parts (chained words share one sweep), graphemes lift as the front passes, and a long held note swells and glows. The background-vocal sub line (`LyricBackgroundLine`) gets its own `LineWideLyric`.
+- **Per-part lift-off (`reduceMotion` on).** The pre-line-wide animation: each part is a `_RichPart` that lifts 2px on its own when reached, and runs the progress wipe only when the part is at least `richSyncThreshold` long (and is not a single punctuation mark). The sub line follows the same branch.
+
+Both branches cover the same inputs, so switching the setting repaints without relayout (the row height is the same) and adds no per-tick rebuilds: the line-wide path ticks only while a word moves, and the rich path animates per `_RichPart` on its own controller. Translations and the unsynced path are unaffected by the setting.
+
+The retired experimental toggle (`experimental_line_wide_rich_wipe`) is gone: its key is no longer read or written, so it neither shadows nor crashes the new setting. Users who had it on now get the line-wide band, which is the new default.
+
 ## Settings
 
 `Setting<T>` records `current`, `defaultValue`, and `changed`. Defaults live only in `AppDefaults`. Persistence keys live in `PrefSettings`; `SettingsService` reads and writes that table. `LyricsProviderSettings` mirrors `PrefSettings.mirrored` and exposes getters for the UI. Display transforms live in `LyricsDisplayPipeline`. The fetch methods live in `lyrics_provider_fetch.dart`.

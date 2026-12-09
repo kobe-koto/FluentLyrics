@@ -289,8 +289,7 @@ class LyricsProvider with ChangeNotifier {
       _settings.experimentalRichInlineFontSizeGlitching;
   Setting<bool> get experimentalAnnotationFontSizeGlitching =>
       _settings.experimentalAnnotationFontSizeGlitching;
-  Setting<bool> get experimentalLineWideRichWipe =>
-      _settings.experimentalLineWideRichWipe;
+  Setting<bool> get reduceMotion => _settings.reduceMotion;
   Setting<bool> get experimentalStripTimestampsBeforeRender =>
       _settings.experimentalStripTimestampsBeforeRender;
   Setting<bool> get trayEnabled => _settings.trayEnabled;
@@ -1099,12 +1098,12 @@ class LyricsProvider with ChangeNotifier {
     );
   }
 
-  void setExperimentalLineWideRichWipe(bool enabled) {
+  void setReduceMotion(bool enabled) {
     _setSettingValue(
-      currentSetting: _settings.experimentalLineWideRichWipe,
+      currentSetting: _settings.reduceMotion,
       value: enabled,
-      assign: (value) => _settings.experimentalLineWideRichWipe = value,
-      persist: _settingsService.setExperimentalLineWideRichWipe,
+      assign: (value) => _settings.reduceMotion = value,
+      persist: _settingsService.setReduceMotion,
     );
   }
 
