@@ -153,6 +153,7 @@ extension LyricsProviderFetch on LyricsProvider {
     MediaMetadata metadata, {
     bool skipFetchTranslations = false,
   }) async {
+    if (_disposed || !metadata.isSameTrack(_currentMetadata)) return;
     final requestVersion = _beginLyricsRequest();
     _beginLyricsFetchState();
 
@@ -238,12 +239,17 @@ extension LyricsProviderFetch on LyricsProvider {
         },
       );
 
-      await for (var result in stream) {
+      await for (final fetched in stream) {
         if (!_canAcceptLyricsResult(metadata, requestVersion)) return;
 
-        result = _prepareLyricsResultForDisplay(result);
+        final result = _prepareLyricsResultForDisplay(fetched);
+        final savedOffset = await _loadTrackOffset(metadata, result);
+        if (!_canAcceptLyricsResult(metadata, requestVersion)) return;
 
-        _lyricsResult = result;
+        final offsetChanged = _setLyricsResult(
+          result,
+          savedOffset: savedOffset,
+        );
         _applyReadingFromResult(result);
         if (!_translationMatchesCurrentLyricsProvider(_translationResult)) {
           _clearTranslationState();
@@ -262,7 +268,7 @@ extension LyricsProviderFetch on LyricsProvider {
           _setLoadingState(false);
         }
 
-        _updateCurrentIndex();
+        _updateCurrentIndex(resync: offsetChanged);
         _notify();
       }
 

@@ -950,7 +950,7 @@ class _HeaderSection extends StatelessWidget {
 }
 
 /// Control area subtree. Listens to the smallest possible footprint:
-/// play/pause state, control ability, track offset, and total duration.
+/// play/pause state, control ability, offset controls, and total duration.
 /// Position ticks are handled inside via `currentPositionNotifier` and do
 /// not rebuild this Selector.
 class _ControlSection extends StatelessWidget {
@@ -975,6 +975,7 @@ class _ControlSection extends StatelessWidget {
       ({
         bool isPlaying,
         MediaControlAbility ability,
+        bool canAdjustOffset,
         int offsetMs,
         int durationMs,
       })
@@ -982,6 +983,7 @@ class _ControlSection extends StatelessWidget {
       selector: (_, p) => (
         isPlaying: p.isPlaying,
         ability: p.controlAbility,
+        canAdjustOffset: p.canAdjustTrackOffset,
         offsetMs: p.trackOffset.inMilliseconds,
         durationMs: p.currentMetadata?.duration.inMilliseconds ?? 0,
       ),

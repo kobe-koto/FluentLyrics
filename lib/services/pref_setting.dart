@@ -194,6 +194,19 @@ class PrefSettings {
     read: _readInt,
     write: _writeInt,
   );
+
+  static PrefSetting<int> trackOffsetMs(String lyricsId) => PrefSetting<int>(
+    key: 'track_offset_ms_$lyricsId',
+    defaultValue: AppDefaults.trackOffsetMs,
+    read: _readInt,
+    write: (prefs, key, value) async {
+      final saved = value == AppDefaults.trackOffsetMs
+          ? await prefs.remove(key)
+          : await prefs.setInt(key, value);
+      if (!saved) throw StateError('Could not save track offset');
+    },
+  );
+
   static final scrollAutoResumeDelay = PrefSetting<int>(
     key: 'scroll_auto_resume_delay',
     defaultValue: AppDefaults.scrollAutoResumeDelay,

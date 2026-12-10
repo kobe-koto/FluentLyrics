@@ -30,6 +30,7 @@ class LyricsControlArea extends StatelessWidget {
     final metadata = provider.currentMetadata;
     final totalMs = metadata?.duration.inMilliseconds ?? 1;
 
+    final canAdjustOffset = provider.canAdjustTrackOffset;
     final offsetSeconds = provider.trackOffset.inMilliseconds / 1000.0;
     final offsetText =
         "${offsetSeconds >= 0 ? '+' : ''}${offsetSeconds.toStringAsFixed(2)}s";
@@ -44,13 +45,17 @@ class LyricsControlArea extends StatelessWidget {
             children: [
               _OffsetButton(
                 icon: Icons.remove_circle_outline,
-                onPressed: () => provider.adjustTrackOffset(
-                  const Duration(milliseconds: -250),
-                ),
+                onPressed: canAdjustOffset
+                    ? () => provider.adjustTrackOffset(
+                        const Duration(milliseconds: -250),
+                      )
+                    : null,
               ),
               const SizedBox(width: 8),
               GestureDetector(
-                onLongPress: () => provider.setTrackOffset(Duration.zero),
+                onLongPress: canAdjustOffset
+                    ? () => provider.setTrackOffset(Duration.zero)
+                    : null,
                 child: Container(
                   padding: const EdgeInsets.only(
                     left: 8,
@@ -88,9 +93,11 @@ class LyricsControlArea extends StatelessWidget {
               const SizedBox(width: 8),
               _OffsetButton(
                 icon: Icons.add_circle_outline,
-                onPressed: () => provider.adjustTrackOffset(
-                  const Duration(milliseconds: 250),
-                ),
+                onPressed: canAdjustOffset
+                    ? () => provider.adjustTrackOffset(
+                        const Duration(milliseconds: 250),
+                      )
+                    : null,
               ),
             ],
           ),
@@ -225,7 +232,7 @@ class LyricsControlArea extends StatelessWidget {
 
 class _OffsetButton extends StatelessWidget {
   final IconData icon;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   const _OffsetButton({required this.icon, required this.onPressed});
 
@@ -233,7 +240,9 @@ class _OffsetButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return RepaintBoundary(
       child: IconButton(
-        icon: Icon(icon, color: Colors.white.withAlpha(100), size: 20),
+        icon: Icon(icon, size: 20),
+        color: Colors.white.withAlpha(100),
+        disabledColor: Colors.white.withAlpha(40),
         onPressed: onPressed,
         visualDensity: VisualDensity.compact,
         padding: EdgeInsets.zero,

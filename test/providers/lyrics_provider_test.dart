@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fluent_lyrics/models/lyric_cache.dart';
 import 'package:fluent_lyrics/models/lyric_model.dart';
 import 'package:fluent_lyrics/models/lyric_provider_type.dart';
 import 'package:fluent_lyrics/models/setting.dart';
@@ -11,6 +12,7 @@ import 'package:fluent_lyrics/services/lyrics_service.dart';
 import 'package:fluent_lyrics/services/lyrics_source_registry.dart';
 import 'package:fluent_lyrics/services/media_service.dart';
 import 'package:fluent_lyrics/services/providers/lyrics_cache_service.dart';
+import 'package:fluent_lyrics/services/secret_store.dart';
 import 'package:fluent_lyrics/services/settings_service.dart';
 import 'package:fluent_lyrics/services/winner_selector.dart';
 import 'package:fluent_lyrics/utils/lyrics_candidate_helper.dart';
@@ -41,7 +43,7 @@ class _FakeMediaController implements MediaController {
 class _FakeMediaService extends MediaService {
   _FakeMediaService(this._metadata);
 
-  final MediaMetadata? _metadata;
+  MediaMetadata? _metadata;
   final _controller = _FakeMediaController();
   Duration position = Duration.zero;
   bool isPlaying = false;
@@ -367,7 +369,9 @@ class _FakeSettingsService extends SettingsService {
 }
 
 class _FakeLyricsService extends LyricsService {
-  _FakeLyricsService();
+  _FakeLyricsService({this.fetchedLyrics});
+
+  final LyricsResult? fetchedLyrics;
 
   int translationFetchCount = 0;
   List<String> lastTranslationLyrics = [];
@@ -390,10 +394,9 @@ class _FakeLyricsService extends LyricsService {
     Future<bool> Function()? onPauseForCandidates,
     void Function(LyricProviderType, LyricsSkipReason)? onSkipped,
   }) async* {
-    final result = LyricsResult(
-      lyrics: [lyric('old line', 1)],
-      source: 'Initial',
-    );
+    final result =
+        fetchedLyrics ??
+        LyricsResult(lyrics: [lyric('old line', 1)], source: 'Initial');
     onTranslation?.call(
       LyricsResult(
         lyrics: const [],
@@ -1231,9 +1234,18 @@ void main() {
         'LLM Translation',
       );
 
+      final translationUpdated = Completer<void>();
+      provider.addListener(() {
+        if (!translationUpdated.isCompleted &&
+            provider.translationResult?.translationProvider ==
+                'Refetched Translation') {
+          translationUpdated.complete();
+        }
+      });
       await provider.selectCandidate(
         LyricsResult(lyrics: [lyric('new line', 2)], source: 'Candidate'),
       );
+      await translationUpdated.future;
 
       expect(lyricsService.translationFetchCount, 1);
       expect(lyricsService.lastTranslationLyrics, ['new line']);
@@ -1662,6 +1674,106 @@ void main() {
     expect(provider.positionResyncNotifier.value, const Duration(seconds: 5));
 
     provider.dispose();
+  });
+
+  test('track offsets persist by song and lyrics across cache loads', () async {
+    SharedPreferences.setMockInitialValues({
+      PrefSettings.cacheEnabled.key: false,
+    });
+    addTearDown(() => SharedPreferences.setMockInitialValues({}));
+    final prefs = await SharedPreferences.getInstance();
+    final track = MediaMetadata(
+      title: 'Song',
+      artist: const ['Artist'],
+      album: 'Album',
+      duration: const Duration(seconds: 120),
+      artUrl: 'fallback',
+    );
+    final original = LyricsResult(
+      source: 'Unison',
+      sourceProvider: LyricProviderType.unison,
+      lyrics: [
+        lyric('first', 1).copyWith(translation: '第一句'),
+        lyric('second', 2),
+      ],
+    );
+    final alternate = original.copyWith(
+      lyrics: [lyric('first', 2), lyric('second', 3)],
+    );
+    const step = Duration(milliseconds: 250);
+    final offset = step * 2;
+
+    Future<(LyricsProvider, _FakeMediaService)> start(
+      LyricsResult lyrics,
+    ) async {
+      final media = _FakeMediaService(track)
+        ..position = const Duration(milliseconds: 750);
+      final provider = LyricsProvider(
+        mediaService: media,
+        lyricsService: _FakeLyricsService(fetchedLyrics: lyrics),
+        settingsService: SettingsService(secretStore: MemorySecretStore()),
+        cacheService: _FakeLyricsCacheService(),
+      );
+      await Future<void>.delayed(Duration.zero);
+      media.emitChange();
+      await Future<void>.delayed(Duration.zero);
+      return (provider, media);
+    }
+
+    final (provider, media) = await start(original);
+    expect(provider.canAdjustTrackOffset, isTrue);
+    expect(provider.trackOffset, Duration.zero);
+    expect(provider.currentIndex, -1);
+    provider.adjustTrackOffset(step);
+    provider.adjustTrackOffset(step);
+    expect(provider.activeLines.value, {0});
+
+    await provider.selectCandidate(alternate);
+    expect(provider.trackOffset, Duration.zero);
+    provider.adjustTrackOffset(-step);
+    await provider.selectCandidate(original);
+    expect(provider.trackOffset, offset);
+    await provider.selectCandidate(alternate);
+    expect(provider.trackOffset, -step);
+    await provider.selectCandidate(
+      original.copyWith(
+        source: 'LRCLIB',
+        sourceProvider: LyricProviderType.lrclib,
+      ),
+    );
+    expect(provider.trackOffset, Duration.zero);
+
+    media._metadata = track.copyWith(title: 'Another song');
+    media.emitChange();
+    expect(provider.canAdjustTrackOffset, isFalse);
+    expect(provider.trackOffset, Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.canAdjustTrackOffset, isTrue);
+    expect(provider.trackOffset, Duration.zero);
+    media._metadata = track;
+    media.emitChange();
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.trackOffset, offset);
+    provider.dispose();
+
+    // Cache reconstructs the lines and adds a suffix to their attribution.
+    final cached = LyricCache.fromLyricsResult(
+      'test',
+      original,
+    ).toLyricsResult().copyWith(source: '${original.source} (cached)');
+    await prefs.reload();
+    final (reopened, _) = await start(cached);
+    expect(reopened.trackOffset, offset);
+    expect(reopened.currentIndex, 0);
+    reopened.setTrackOffset(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    await prefs.reload();
+    await reopened.selectCandidate(alternate);
+    expect(reopened.trackOffset, -step);
+    await reopened.selectCandidate(original);
+    expect(reopened.trackOffset, Duration.zero);
+    expect(reopened.currentIndex, -1);
+    reopened.dispose();
   });
 
   group('active line windows', () {

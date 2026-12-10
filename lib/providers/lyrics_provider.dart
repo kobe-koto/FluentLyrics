@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../constants/app_defaults.dart';
 import '../models/lyric_model.dart';
 import '../models/setting.dart';
 import '../models/lyric_provider_type.dart';
@@ -67,7 +70,11 @@ class LyricsProvider with ChangeNotifier {
 
   LyricsProviderSettings _settings = LyricsProviderSettings.defaults();
 
-  Duration _trackOffset = Duration.zero;
+  Duration _trackOffset = const Duration(
+    milliseconds: AppDefaults.trackOffsetMs,
+  );
+  PrefSetting<int>? _trackOffsetSetting;
+  Future<void> _trackOffsetWrite = Future.value();
   int _focusIndex = -1;
   int _approachingIndex = -1;
   final ActiveLineSet _activeLines = ActiveLineSet();
@@ -220,6 +227,7 @@ class LyricsProvider with ChangeNotifier {
   Duration get globalOffset =>
       Duration(milliseconds: _settings.globalOffsetMs.current);
   Duration get trackOffset => _trackOffset;
+  bool get canAdjustTrackOffset => _trackOffsetSetting != null;
 
   /// The focus row: the last line that has started, clamped, or -1. Scroll
   /// targeting ([LyricsScreen]) and the lyrics stream writer follow this one
@@ -421,7 +429,8 @@ class LyricsProvider with ChangeNotifier {
   }
 
   bool _canAcceptLyricsResult(MediaMetadata metadata, int requestVersion) {
-    return requestVersion == _lyricsRequestVersion &&
+    return !_disposed &&
+        requestVersion == _lyricsRequestVersion &&
         metadata.isSameTrack(_currentMetadata);
   }
 
@@ -592,11 +601,63 @@ class LyricsProvider with ChangeNotifier {
     return prepareLyricsResultForDisplay(result);
   }
 
+  Future<({PrefSetting<int> setting, int milliseconds})?> _loadTrackOffset(
+    MediaMetadata metadata,
+    LyricsResult result,
+  ) async {
+    if (!result.isSynced || result.lyrics.isEmpty) return null;
+
+    final source = result.source.replaceAll(' (cached)', '');
+    final provider =
+        result.sourceProvider ?? lyricProviderTypeFromSource(source);
+    final identity = jsonEncode([
+      metadata.title,
+      metadata.artist,
+      metadata.album,
+      metadata.duration.inSeconds,
+      provider?.name ?? source,
+      result.isRichSync,
+      // Isar stores the original text and timings without inline translations.
+      for (final line in result.lyrics) line.toJson()..remove('translation'),
+    ]);
+    final setting = PrefSettings.trackOffsetMs(
+      sha256.convert(utf8.encode(identity)).toString(),
+    );
+
+    try {
+      await _trackOffsetWrite;
+      final saved = await _settingsService.readSetting(setting);
+      return (setting: setting, milliseconds: saved.current);
+    } catch (error) {
+      AppLogger.debug('[LyricsProvider] Could not load track offset: $error');
+      return (setting: setting, milliseconds: setting.defaultValue);
+    }
+  }
+
+  bool _setLyricsResult(
+    LyricsResult result, {
+    ({PrefSetting<int> setting, int milliseconds})? savedOffset,
+  }) {
+    _lyricsResult = result;
+    // A nudge made while reloading the same lyrics is already current.
+    if (savedOffset != null &&
+        _trackOffsetSetting?.key == savedOffset.setting.key) {
+      return false;
+    }
+    _trackOffsetSetting = savedOffset?.setting;
+    final offset = Duration(
+      milliseconds: savedOffset?.milliseconds ?? AppDefaults.trackOffsetMs,
+    );
+    final changed = offset != _trackOffset;
+    _trackOffset = offset;
+    return changed;
+  }
+
   void _beginLyricsFetchState() {
     _isFetching = true;
     _isLoading = true;
     _loadingStatus = 'Starting search...';
-    _lyricsResult = LyricsResult.empty();
+    _setLyricsResult(LyricsResult.empty());
     _invalidateTranslationRequests();
     _candidates = [];
     _resetSkippedSources();
@@ -1184,15 +1245,25 @@ class LyricsProvider with ChangeNotifier {
   }
 
   void setTrackOffset(Duration offset) {
-    _trackOffset = offset;
-    _updateCurrentIndex();
+    final setting = _trackOffsetSetting;
+    final offsetMs = offset.inMilliseconds;
+    if (setting == null || offsetMs == _trackOffset.inMilliseconds) return;
+
+    _trackOffset = Duration(milliseconds: offsetMs);
+    // Serialize rapid nudges and resets so storage sees them in order.
+    _trackOffsetWrite = _trackOffsetWrite.then((_) async {
+      try {
+        await _settingsService.writeSetting(setting, offsetMs);
+      } catch (error) {
+        AppLogger.debug('[LyricsProvider] Could not save track offset: $error');
+      }
+    });
+    _updateCurrentIndex(resync: true);
     notifyListeners();
   }
 
   void adjustTrackOffset(Duration delta) {
-    _trackOffset += delta;
-    _updateCurrentIndex();
-    notifyListeners();
+    setTrackOffset(_trackOffset + delta);
   }
 
   Future<void> playPause() async {
@@ -1311,7 +1382,6 @@ class LyricsProvider with ChangeNotifier {
     if (trackChanged || durationBecameValid) {
       _currentMetadata = processedMetadata;
       metadataChanged = true;
-      _trackOffset = Duration.zero;
 
       // Cancel any pending candidate pause for the old track.
       _candidatePauseCompleter?.complete(false);
@@ -1329,12 +1399,12 @@ class LyricsProvider with ChangeNotifier {
           _fetchLyrics(_currentMetadata!);
         } else {
           _isLoading = false;
-          _lyricsResult = LyricsResult.empty();
+          _setLyricsResult(LyricsResult.empty());
           notifyListeners();
         }
       } else {
         _isLoading = false;
-        _lyricsResult = LyricsResult.empty();
+        _setLyricsResult(LyricsResult.empty());
         notifyListeners();
       }
     } else if (processedMetadata != _currentMetadata) {
@@ -1504,7 +1574,7 @@ class LyricsProvider with ChangeNotifier {
       isSynced: false,
       isPureMusic: true,
     );
-    _lyricsResult = result;
+    _setLyricsResult(result);
     _appendCandidateIfNeeded(result);
     _updateCurrentIndex();
     notifyListeners();
@@ -1558,36 +1628,41 @@ class LyricsProvider with ChangeNotifier {
   /// Replaces the current lyrics display with [candidate] and persists it to
   /// the Isar cache so subsequent loads use this selection.
   Future<void> selectCandidate(LyricsResult candidate) async {
-    if (_currentMetadata == null || candidate.isFailure) return;
+    final metadata = _currentMetadata;
+    if (metadata == null || candidate.isFailure) return;
 
     // Cancel any ongoing candidate fetch for this track.
     _candidatePauseCompleter?.complete(false);
     _candidatePauseCompleter = null;
     _isPausedForCandidates = false;
     _invalidateLyricsRequests();
-    _isFetching = false;
-    _isLoading = false;
+    final requestVersion = _lyricsRequestVersion;
 
     final result = _prepareLyricsResultForDisplay(candidate);
+    final savedOffset = await _loadTrackOffset(metadata, result);
+    if (!_canAcceptLyricsResult(metadata, requestVersion)) return;
+
+    _isFetching = false;
+    _isLoading = false;
     final invalidatedTranslationTargets = _invalidatedTranslationTargetsFor(
       result,
     );
 
-    _lyricsResult = result;
+    final offsetChanged = _setLyricsResult(result, savedOffset: savedOffset);
     _translationRequestVersion++;
     // A streamed preview belongs to the previous lyrics; it must not stay on
     // screen as this candidate's translation.
     _dropPartialTranslation();
     _display.invalidateAlignment();
-    _updateCurrentIndex();
+    _updateCurrentIndex(resync: offsetChanged);
     notifyListeners();
 
     if (_settings.cacheEnabled.current) {
       await _cacheService.cacheLyrics(
-        _currentMetadata!.title,
-        _currentMetadata!.artist,
-        _currentMetadata!.album,
-        _currentMetadata!.duration.inSeconds,
+        metadata.title,
+        metadata.artist,
+        metadata.album,
+        metadata.duration.inSeconds,
         candidate, // store the raw (un-trimmed) result so re-loads are consistent
       );
       AppLogger.debug(
@@ -1595,12 +1670,13 @@ class LyricsProvider with ChangeNotifier {
       );
     }
 
-    if (_settings.translationEnabled.current &&
+    if (_canAcceptLyricsResult(metadata, requestVersion) &&
+        _settings.translationEnabled.current &&
         result.lyrics.isNotEmpty &&
         invalidatedTranslationTargets.isNotEmpty) {
       unawaited(
         _fetchTranslationsForCurrentTrack(
-          _currentMetadata!,
+          metadata,
           clearTranslationState: false,
           skipCacheLookup: true,
           refetchTargets: invalidatedTranslationTargets,
@@ -1688,13 +1764,13 @@ class LyricsProvider with ChangeNotifier {
   /// Re-evaluates the current and approaching rows, then arms a timer for the
   /// next boundary so a row switches on time instead of at the next ~250ms
   /// position poll.
-  bool _updateCurrentIndex() {
-    final changed = _updateIndices();
+  bool _updateCurrentIndex({bool resync = false}) {
+    final changed = _updateIndices(resync: resync);
     _armLineBoundaryTimer();
     return changed;
   }
 
-  bool _updateIndices() {
+  bool _updateIndices({bool resync = false}) {
     final previousIndex = _focusIndex;
     final previousApproaching = _approachingIndex;
     // Unsynced lines share one timestamp, so a search would pin the index on
@@ -1732,7 +1808,7 @@ class LyricsProvider with ChangeNotifier {
         ? _focusIndex + 1
         : -1;
     final indexChanged = previousIndex != _focusIndex;
-    if (indexChanged) {
+    if (indexChanged || resync) {
       _fireResync(_currentPosition);
     }
     return indexChanged || previousApproaching != _approachingIndex;

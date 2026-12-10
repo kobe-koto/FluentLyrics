@@ -12,6 +12,7 @@ class AppDefaults {
   static const String zhConversionTarget = 'off';
   static const List<String> zhConversionIgnoredLanguages = ['ja'];
   static const int globalOffsetMs = 0;
+  static const int trackOffsetMs = 0;
   static const int scrollAutoResumeDelay = 5;
   static const bool blurEnabled = true;
   static const bool richSyncEnabled = true;
