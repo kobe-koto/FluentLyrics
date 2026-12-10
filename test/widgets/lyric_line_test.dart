@@ -704,7 +704,7 @@ bool _blurred(WidgetTester tester) =>
     tester.widget<ImageFiltered>(find.byType(ImageFiltered)).enabled;
 
 double _rowOpacity(WidgetTester tester) =>
-    tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first).opacity;
+    tester.widget<LyricRowOpacity>(find.byType(LyricRowOpacity)).opacity.value;
 
 void _focusTests() {
   testWidgets('the approaching row comes into focus before it starts', (
@@ -716,8 +716,8 @@ void _focusTests() {
     expect(_rowOpacity(tester), lessThan(0.3));
 
     await tester.pumpWidget(_buildFocusHarness(isApproaching: true));
-    expect(_rowOpacity(tester), 0.7);
     await tester.pump(const Duration(milliseconds: 600));
+    expect(_rowOpacity(tester), 0.7);
     expect(_blurred(tester), isFalse);
   });
 
@@ -733,9 +733,6 @@ void _focusTests() {
   });
 
   testWidgets('starting and ending a manual scroll is quick', (tester) async {
-    Duration fade() => tester
-        .widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first)
-        .duration;
     await tester.pumpWidget(_buildFocusHarness(distance: 2));
     await tester.pump(const Duration(seconds: 1));
     expect(_blurred(tester), isTrue);
@@ -743,16 +740,18 @@ void _focusTests() {
     await tester.pumpWidget(
       _buildFocusHarness(distance: 2, isManualScrolling: true),
     );
-    expect(fade(), lyricRowFocusInDuration);
+    await tester.pump(lyricRowFocusInDuration);
+    expect(_rowOpacity(tester), 0.55);
     await tester.pump(const Duration(milliseconds: 600));
     expect(_blurred(tester), isFalse);
 
     // Back to auto-scroll: the blur returns at once, without the hold a row
     // losing focus during playback gets.
     await tester.pumpWidget(_buildFocusHarness(distance: 2));
-    expect(fade(), lyricRowFocusInDuration);
     await tester.pump(const Duration(milliseconds: 150));
     expect(_blurred(tester), isTrue);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(_rowOpacity(tester), 0.2);
   });
 
   testWidgets('a row losing focus during playback fades slowly', (
@@ -761,11 +760,10 @@ void _focusTests() {
     await tester.pumpWidget(_buildFocusHarness(isHighlighted: true));
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpWidget(_buildFocusHarness(distance: -1));
+    await tester.pump(lyricRowFocusOutDuration ~/ 2);
     expect(
-      tester
-          .widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first)
-          .duration,
-      lyricRowFocusOutDuration,
+      _rowOpacity(tester),
+      closeTo(1 + (0.4 / 1.5 - 1) * lyricRowFocusOutCurve.transform(0.5), 1e-9),
     );
   });
 
@@ -849,45 +847,284 @@ void _leavingTests() {
   });
 }
 
-Widget _buildApproachingHarness({required Duration position}) {
+Widget _buildApproachingHarness({
+  required Duration position,
+  bool isApproaching = true,
+  bool isHighlighted = false,
+  bool reduceMotion = false,
+  bool blurEnabled = true,
+  bool isPlaying = true,
+  bool withBackground = false,
+  bool withReading = false,
+}) {
   return MaterialApp(
     home: Scaffold(
-      body: LyricLine(
-        lyric: Lyric(
-          startTime: const Duration(seconds: 1),
-          text: 'Hello world',
-          inlineParts: [
-            LyricInlinePart(
-              startTime: const Duration(seconds: 1),
-              endTime: const Duration(milliseconds: 1300),
-              text: 'Hello ',
-            ),
-            LyricInlinePart(
-              startTime: const Duration(milliseconds: 1300),
-              endTime: const Duration(milliseconds: 1600),
-              text: 'world',
-            ),
-          ],
+      body: RepaintBoundary(
+        key: const ValueKey('approaching-row'),
+        child: LyricLine(
+          lyric: Lyric(
+            startTime: const Duration(seconds: 1),
+            text: 'Hello world',
+            annotations: withReading
+                ? const [FuriganaAnnotation(start: 6, end: 11, reading: 'ワールド')]
+                : null,
+            inlineParts: [
+              LyricInlinePart(
+                startTime: const Duration(seconds: 1),
+                endTime: const Duration(milliseconds: 1300),
+                text: 'Hello ',
+              ),
+              LyricInlinePart(
+                startTime: const Duration(milliseconds: 1300),
+                endTime: const Duration(milliseconds: 1600),
+                text: 'world',
+              ),
+            ],
+            backgroundParts: withBackground
+                ? [
+                    LyricInlinePart(
+                      startTime: const Duration(seconds: 2),
+                      endTime: const Duration(milliseconds: 2300),
+                      text: '(oh ',
+                    ),
+                    LyricInlinePart(
+                      startTime: const Duration(milliseconds: 2300),
+                      endTime: const Duration(milliseconds: 2600),
+                      text: 'yeah)',
+                    ),
+                  ]
+                : null,
+          ),
+          isHighlighted: isHighlighted,
+          isFocus: isHighlighted,
+          isPrerendered: true,
+          isApproaching: isApproaching,
+          distance: isHighlighted ? 0 : 1,
+          blurEnabled: blurEnabled,
+          fontSize: 36,
+          inactiveScale: 0.85,
+          translationHighlightOnly: true,
+          experimentalRichInlineFontSizeGlitching: false,
+          experimentalAnnotationFontSizeGlitching: false,
+          reduceMotion: reduceMotion,
+          adjustedPosition: position,
+          isPlaying: isPlaying,
         ),
-        isHighlighted: false,
-        isFocus: false,
-        isPrerendered: true,
-        isApproaching: true,
-        distance: 1,
-        fontSize: 36,
-        inactiveScale: 0.85,
-        translationHighlightOnly: true,
-        experimentalRichInlineFontSizeGlitching: false,
-        experimentalAnnotationFontSizeGlitching: false,
-        reduceMotion: false,
-        adjustedPosition: position,
-        isPlaying: true,
       ),
     ),
   );
 }
 
+double _waitingWordOpacity(
+  WidgetTester tester, {
+  required bool reduceMotion,
+  String text = 'Hello ',
+}) {
+  final RenderObject word;
+  double opacity;
+  if (reduceMotion) {
+    word = tester.renderObject(find.text(text).first);
+    opacity = 1;
+  } else {
+    final lineWideWord = tester.allRenderObjects
+        .whereType<RenderLineWideWord>()
+        .singleWhere((word) => word.debugText == text);
+    word = lineWideWord;
+    opacity = lineWideWord.debugDimAlpha;
+  }
+  for (
+    RenderObject? ancestor = word.parent;
+    ancestor != null;
+    ancestor = ancestor.parent
+  ) {
+    if (ancestor is RenderAnimatedOpacity) {
+      opacity *= ancestor.opacity.value;
+    } else if (ancestor is RenderOpacity) {
+      opacity *= ancestor.opacity;
+    }
+  }
+  return opacity;
+}
+
+Future<int> _paintedWordAlpha(
+  WidgetTester tester, {
+  required bool reduceMotion,
+}) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('approaching-row')),
+  );
+  final RenderBox word = reduceMotion
+      ? tester.renderObject(find.text('Hello ').first)
+      : tester.allRenderObjects.whereType<RenderLineWideWord>().first;
+  // Sample inside the first 36px Ahem glyph, clear of antialiased edges.
+  final point = boundary.globalToLocal(
+    word.localToGlobal(Offset(18, word.size.height / 2)),
+  );
+  return (await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    final pixels = (await image.toByteData())!;
+    final alpha = pixels.getUint8(
+      (point.dy.floor() * image.width + point.dx.floor()) * 4 + 3,
+    );
+    image.dispose();
+    return alpha;
+  }))!;
+}
+
 void _approachingTests() {
+  for (final reduceMotion in [false, true]) {
+    testWidgets(
+      'painted approaching words keep their brightness, reduceMotion=$reduceMotion',
+      (tester) async {
+        Widget build(bool approaching) => _buildApproachingHarness(
+          position: const Duration(milliseconds: 400),
+          isApproaching: approaching,
+          reduceMotion: reduceMotion,
+          blurEnabled: false,
+          isPlaying: false,
+        );
+
+        await tester.pumpWidget(build(false));
+        await tester.pumpAndSettle();
+        var previous = await _paintedWordAlpha(
+          tester,
+          reduceMotion: reduceMotion,
+        );
+        expect(previous, closeTo(255 * 0.4 / 1.5, 1));
+
+        await tester.pumpWidget(build(true));
+        for (var frame = 0; frame <= 32; frame++) {
+          final alpha = await _paintedWordAlpha(
+            tester,
+            reduceMotion: reduceMotion,
+          );
+          expect(
+            alpha,
+            closeTo(
+              255 * _waitingWordOpacity(tester, reduceMotion: reduceMotion),
+              2,
+            ),
+            reason: 'frame=$frame, reduceMotion=$reduceMotion',
+          );
+          // Allow one alpha level for rounding at the two compositing layers.
+          expect(alpha, greaterThanOrEqualTo(previous - 1));
+          previous = alpha;
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(previous, closeTo(255 * 0.7 * 0.4, 1));
+      },
+    );
+
+    testWidgets(
+      'waiting words brighten monotonically without blur, reduceMotion=$reduceMotion',
+      (tester) async {
+        Widget build({bool approaching = false, bool highlighted = false}) =>
+            _buildApproachingHarness(
+              position: const Duration(milliseconds: 400),
+              isApproaching: approaching,
+              isHighlighted: highlighted,
+              reduceMotion: reduceMotion,
+              blurEnabled: false,
+              isPlaying: false,
+              withBackground: true,
+            );
+
+        await tester.pumpWidget(build());
+        await tester.pumpAndSettle();
+        final texts = ['Hello ', '(oh '];
+        final previous = [
+          for (final text in texts)
+            _waitingWordOpacity(tester, reduceMotion: reduceMotion, text: text),
+        ];
+
+        for (final highlighted in [false, true]) {
+          await tester.pumpWidget(
+            build(approaching: !highlighted, highlighted: highlighted),
+          );
+          for (var frame = 0; frame <= 35; frame++) {
+            for (var i = 0; i < texts.length; i++) {
+              final opacity = _waitingWordOpacity(
+                tester,
+                reduceMotion: reduceMotion,
+                text: texts[i],
+              );
+              expect(
+                opacity,
+                greaterThanOrEqualTo(previous[i] - 1e-9),
+                reason: '${texts[i]}, highlighted=$highlighted, frame=$frame',
+              );
+              expect(opacity - previous[i], lessThan(0.02));
+              previous[i] = opacity;
+            }
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        expect(previous[0], closeTo(0.4, 1e-9));
+        expect(previous[1], closeTo(0.4 * LyricBackgroundLine.opacity, 1e-9));
+      },
+    );
+
+    testWidgets(
+      'interrupted focus fades keep word brightness continuous, reduceMotion=$reduceMotion',
+      (tester) async {
+        Widget build({bool approaching = false, bool highlighted = false}) =>
+            _buildApproachingHarness(
+              position: const Duration(milliseconds: 400),
+              isApproaching: approaching,
+              isHighlighted: highlighted,
+              reduceMotion: reduceMotion,
+              blurEnabled: false,
+              isPlaying: false,
+              withBackground: true,
+              withReading: true,
+            );
+
+        const texts = ['Hello ', 'world', '(oh '];
+        List<double> opacities() => [
+          for (final text in texts)
+            _waitingWordOpacity(tester, reduceMotion: reduceMotion, text: text),
+        ];
+        await tester.pumpWidget(build());
+        await tester.pumpAndSettle();
+
+        for (final (approaching, highlighted, frames) in [
+          (true, false, 6),
+          (false, true, 6),
+          (false, false, 6),
+          (true, false, 35),
+          (false, true, 35),
+          (false, false, 55),
+        ]) {
+          var previous = opacities();
+          final target = highlighted ? 0.4 : (approaching ? 0.28 : 0.4 / 1.5);
+          final increasing = [
+            previous[0] <= target,
+            previous[1] <= target,
+            previous[2] <= target * LyricBackgroundLine.opacity,
+          ];
+          await tester.pumpWidget(
+            build(approaching: approaching, highlighted: highlighted),
+          );
+          expect(opacities(), orderedEquals(previous));
+          for (var frame = 0; frame < frames; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            final current = opacities();
+            for (var i = 0; i < texts.length; i++) {
+              final change = current[i] - previous[i];
+              expect(
+                increasing[i] ? change : -change,
+                greaterThanOrEqualTo(-1e-9),
+              );
+              expect(change.abs(), lessThan(0.02));
+            }
+            previous = current;
+          }
+        }
+        expect(opacities()[0], closeTo(0.4 / 1.5, 1e-9));
+      },
+    );
+  }
+
   testWidgets('the approaching row waits dimmed and starts on time', (
     tester,
   ) async {
@@ -905,6 +1142,60 @@ void _approachingTests() {
     await tester.pump(const Duration(milliseconds: 200)); // 1100ms
     expect(hello.debugPhase, SweepPhase.band);
   });
+
+  testWidgets(
+    'reduce motion keeps the short sung-word fade after the row fade',
+    (tester) async {
+      await tester.pumpWidget(
+        _buildApproachingHarness(
+          position: const Duration(milliseconds: 500),
+          isApproaching: false,
+          reduceMotion: true,
+          isPlaying: false,
+        ),
+      );
+      await tester.pump();
+
+      await tester.pumpWidget(
+        _buildApproachingHarness(
+          position: const Duration(milliseconds: 500),
+          reduceMotion: true,
+          isPlaying: false,
+        ),
+      );
+      await tester.pump(lyricRowFocusInDuration);
+
+      final dimmed = tester
+          .widgetList<AnimatedOpacity>(find.byType(AnimatedOpacity))
+          .toList();
+      expect(
+        dimmed.map((opacity) => opacity.opacity),
+        everyElement(closeTo(0.4, 1e-9)),
+      );
+      expect(
+        dimmed.every((opacity) => opacity.duration == Duration.zero),
+        isTrue,
+      );
+
+      await tester.pumpWidget(
+        _buildApproachingHarness(
+          position: const Duration(milliseconds: 1100),
+          reduceMotion: true,
+        ),
+      );
+      final lit = tester
+          .widgetList<AnimatedOpacity>(find.byType(AnimatedOpacity))
+          .where((opacity) => opacity.opacity == 1.0)
+          .toList();
+      expect(lit, isNotEmpty);
+      expect(
+        lit.any(
+          (opacity) => opacity.duration == const Duration(milliseconds: 75),
+        ),
+        isTrue,
+      );
+    },
+  );
 }
 
 void _motionModeTests() {

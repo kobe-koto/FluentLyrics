@@ -223,6 +223,7 @@ class LyricLine extends StatelessWidget {
 
     final focused = _RowFocus(
       opacity: opacity,
+      dimWords: _wordsActive,
       sigma: blur,
       focusing: isHighlighted || isApproaching,
       manualScrolling: isManualScrolling,
@@ -866,6 +867,7 @@ class _RichPartState extends State<_RichPart>
   @override
   Widget build(BuildContext context) {
     final duration = widget.endTime - widget.startTime;
+    final rowOpacity = LyricRowOpacity.maybeOf(context);
 
     final baseText = Text(
       widget.text,
@@ -874,7 +876,7 @@ class _RichPartState extends State<_RichPart>
     );
 
     return AnimatedBuilder(
-      animation: _controller,
+      animation: Listenable.merge([_controller, ?rowOpacity?.opacity]),
       builder: (context, child) {
         final progress = _controller.value;
         final bool isLifting = _hasReachedStartTime;
@@ -903,12 +905,13 @@ class _RichPartState extends State<_RichPart>
             child: Stack(
               children: [
                 AnimatedOpacity(
-                  duration: const Duration(milliseconds: 75),
-                  opacity: widget.isHighlighted
-                      ? (isShort && isLifting)
-                            ? 1.0
-                            : 0.4
-                      : 1.0,
+                  duration: isShort && isLifting
+                      ? const Duration(milliseconds: 75)
+                      : Duration.zero,
+                  opacity: isShort && isLifting
+                      ? 1.0
+                      : rowOpacity?.dimAlpha ??
+                            (widget.isHighlighted ? 0.4 : 1.0),
                   child: child!,
                 ),
                 if (isLifting && !isShort)
@@ -961,6 +964,7 @@ class _RichPartState extends State<_RichPart>
 class _RowFocus extends StatefulWidget {
   const _RowFocus({
     required this.opacity,
+    required this.dimWords,
     required this.sigma,
     required this.focusing,
     required this.manualScrolling,
@@ -969,6 +973,7 @@ class _RowFocus extends StatefulWidget {
   });
 
   final double opacity;
+  final bool dimWords;
   final double sigma;
 
   /// Becoming current or about to: always the quick transition.
@@ -1033,10 +1038,11 @@ class _RowFocusState extends State<_RowFocus>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedOpacity(
+    return _AnimatedRowOpacity(
       duration: _quickFade ? lyricRowFocusInDuration : lyricRowFocusOutDuration,
       curve: _quickFade ? lyricRowFocusInCurve : lyricRowFocusOutCurve,
       opacity: widget.opacity,
+      dimWords: widget.dimWords,
       child: AnimatedBuilder(
         animation: _blur,
         child: widget.child,
@@ -1053,6 +1059,74 @@ class _RowFocusState extends State<_RowFocus>
       ),
     );
   }
+}
+
+class _AnimatedRowOpacity extends ImplicitlyAnimatedWidget {
+  const _AnimatedRowOpacity({
+    required this.opacity,
+    required this.dimWords,
+    required this.child,
+    required super.duration,
+    required super.curve,
+  });
+
+  final double opacity;
+  final bool dimWords;
+  final Widget child;
+
+  @override
+  ImplicitlyAnimatedWidgetState<_AnimatedRowOpacity> createState() =>
+      _AnimatedRowOpacityState();
+}
+
+class _AnimatedRowOpacityState
+    extends ImplicitlyAnimatedWidgetState<_AnimatedRowOpacity> {
+  Tween<double>? _opacity;
+  Tween<double>? _unsungOpacity;
+  late Animation<double> _rowFade;
+  late Animation<double> _unsungFade;
+
+  @override
+  void didUpdateWidget(_AnimatedRowOpacity oldWidget) {
+    // The implicit animation replaces its curve before evaluating the old
+    // tweens. Capture their displayed values first so reversing a focus fade
+    // with a different curve starts at exactly the same brightness.
+    final rowOpacity = _rowFade.value;
+    final unsungOpacity = _unsungFade.value;
+    super.didUpdateWidget(oldWidget);
+    if (widget.opacity != oldWidget.opacity ||
+        widget.dimWords != oldWidget.dimWords) {
+      _opacity!.begin = rowOpacity;
+      _unsungOpacity!.begin = unsungOpacity;
+    }
+  }
+
+  @override
+  void forEachTween(TweenVisitor<dynamic> visitor) {
+    _opacity = visitor(
+      _opacity,
+      widget.opacity,
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+    _unsungOpacity = visitor(
+      _unsungOpacity,
+      widget.opacity * (widget.dimWords ? 0.4 : 1.0),
+      (dynamic value) => Tween<double>(begin: value as double),
+    ) as Tween<double>?;
+  }
+
+  @override
+  void didUpdateTweens() {
+    _rowFade = animation.drive(_opacity!);
+    _unsungFade = animation.drive(_unsungOpacity!);
+  }
+
+  @override
+  Widget build(BuildContext context) => LyricRowOpacity(
+    opacity: _rowFade,
+    unsungOpacity: _unsungFade,
+    child: FadeTransition(opacity: _rowFade, child: widget.child),
+  );
 }
 
 /// Whether a row renders rich (per-word) text.

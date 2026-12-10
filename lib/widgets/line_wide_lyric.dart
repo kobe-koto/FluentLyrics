@@ -14,11 +14,7 @@ import '../utils/furigana_helper.dart';
 import '../utils/line_wide_sweep.dart';
 import 'ruby_text.dart';
 
-/// State every word of one line reads at paint time. Owned by the line, so a
-/// frame updates it once and then pings only the words that changed.
-/// Row focus transitions. [LyricLine] fades a row with these, and a line-wide
-/// row tweens its per-word dim level with the same timing, so the product of
-/// the two stays monotonic in both directions.
+/// Row focus transitions, shared by row opacity and word emphasis.
 const Duration lyricRowFocusInDuration = Duration(milliseconds: 500);
 const Curve lyricRowFocusInCurve = Curves.easeOutQuart;
 
@@ -27,12 +23,41 @@ const Curve lyricRowFocusInCurve = Curves.easeOutQuart;
 const Duration lyricRowFocusOutDuration = Duration(milliseconds: 800);
 const Curve lyricRowFocusOutCurve = Curves.easeInOutCubic;
 
+/// The row and its unsung words tween their final opacity together. Dividing
+/// out the row fade gives both rich renderers a word alpha whose composite
+/// brightness follows that tween, including interrupted focus changes.
+class LyricRowOpacity extends InheritedWidget {
+  const LyricRowOpacity({
+    super.key,
+    required this.opacity,
+    required this.unsungOpacity,
+    required super.child,
+  });
+
+  final Animation<double> opacity;
+  final Animation<double> unsungOpacity;
+
+  double get dimAlpha => opacity.value <= 0
+      ? 1
+      : (unsungOpacity.value / opacity.value).clamp(0.0, 1.0);
+
+  static LyricRowOpacity? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<LyricRowOpacity>();
+
+  @override
+  bool updateShouldNotify(LyricRowOpacity oldWidget) =>
+      opacity != oldWidget.opacity || unsungOpacity != oldWidget.unsungOpacity;
+}
+
+/// State every word of one line reads at paint time. Owned by the line, so a
+/// frame updates it once and then pings only the words that changed.
 class _LineWideFrame {
   Duration position = Duration.zero;
 
   /// Highlight amount in `[0, 1]`, tweened over a highlight flip.
   double highlight = 0;
   bool reducedMotion = false;
+  LyricRowOpacity? rowOpacity;
 }
 
 class _WordSignal extends ChangeNotifier {
@@ -176,6 +201,13 @@ class _LineWideLyricState extends State<LineWideLyric>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final rowOpacity = LyricRowOpacity.maybeOf(context);
+    if (rowOpacity != _frame.rowOpacity) {
+      _frame.rowOpacity?.opacity.removeListener(_onRowOpacityTick);
+      _frame.rowOpacity = rowOpacity;
+      rowOpacity?.opacity.addListener(_onRowOpacityTick);
+      _onRowOpacityTick();
+    }
     final reduced =
         (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
         SemanticsBinding.instance.disableAnimations;
@@ -224,6 +256,7 @@ class _LineWideLyricState extends State<LineWideLyric>
   @override
   void dispose() {
     _wake?.cancel();
+    _frame.rowOpacity?.opacity.removeListener(_onRowOpacityTick);
     _ticker.dispose();
     _flip.dispose();
     for (final signal in _signals) {
@@ -315,6 +348,12 @@ class _LineWideLyricState extends State<LineWideLyric>
       signal?.ping();
     }
     if (_flip.isCompleted) _schedule();
+  }
+
+  void _onRowOpacityTick() {
+    for (final signal in _signals) {
+      signal?.ping();
+    }
   }
 
   /// Rebuilds the words, timeline and span when the line, its style or its
@@ -1167,7 +1206,11 @@ class RenderLineWideWord extends RenderBox {
     return (phase: phase, front: front, behind: behind, ahead: ahead);
   }
 
-  double _quantizedDim(double h) {
+  double _dimAlpha(double h) {
+    final rowOpacity = _frame.rowOpacity;
+    // Quantizing a compensated alpha would add steps that reverse the
+    // otherwise continuous composite fade.
+    if (rowOpacity != null) return rowOpacity.dimAlpha;
     final steps = _config.dimAlphaSteps;
     return (lineWideDimAlpha(h, _config) * steps).round() / steps;
   }
@@ -1386,14 +1429,14 @@ class RenderLineWideWord extends RenderBox {
     final canvas = context.canvas;
     final h = _frame.highlight.clamp(0.0, 1.0);
     final sweep = _sweep;
+    final dimAlpha = _dimAlpha(h);
     debugRunCount = 1;
-    if (h <= 0 || sweep == null) {
+    if ((h <= 0 && dimAlpha == 1) || sweep == null) {
       _disposeGlyphPainters();
       _lit.paint(canvas, offset);
       return;
     }
     final pos = _frame.position;
-    final dimAlpha = _quantizedDim(h);
     if (_frame.reducedMotion) {
       _disposeGlyphPainters();
       (_phaseAt(pos) == SweepPhase.lit ? _lit : _dim(dimAlpha)).paint(
@@ -1521,7 +1564,7 @@ class RenderLineWideWord extends RenderBox {
   }
 
   @visibleForTesting
-  double get debugDimAlpha => _quantizedDim(_frame.highlight.clamp(0.0, 1.0));
+  double get debugDimAlpha => _dimAlpha(_frame.highlight.clamp(0.0, 1.0));
 
   @visibleForTesting
   bool get debugIsLongNote => _longAmount > 0;
