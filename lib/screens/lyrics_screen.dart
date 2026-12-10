@@ -59,6 +59,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
   ImageProvider? _backgroundArtProvider;
   Color _backgroundPlaceholderColor = _defaultBackgroundPlaceholderColor;
   bool _isManualScrolling = false;
+  int? _pendingAnimatedSeekIndex;
   Timer? _autoResumeTimer;
   String? _lastTitle;
   String? _lastArtist;
@@ -172,9 +173,13 @@ class _LyricsScreenState extends State<LyricsScreen> {
   void _scrollToCurrentIndex(int index, int linesBefore) {
     if (!_itemScrollController.isAttached) return;
     final target = _resolveScrollTarget(index, linesBefore);
-    // A far-away target (first tick after a track switch, a seek) would send
-    // SPL through its fade transition; snap there deterministically instead.
-    if (!_isIndexLaidOut(target.targetIndex)) {
+    final allowOffscreenAnimation =
+        _positionsFromMountedList && _pendingAnimatedSeekIndex == index;
+    if (allowOffscreenAnimation) _pendingAnimatedSeekIndex = null;
+    // A visible focus row can have its portrait anchor above the viewport
+    // because of linesBefore. Keep the animation requested by a row gesture.
+    // Distant seeks and freshly mounted lists still need a synchronous snap.
+    if (!_isIndexLaidOut(target.targetIndex) && !allowOffscreenAnimation) {
       _itemScrollController.jumpTo(
         index: target.targetIndex,
         alignment: target.alignment,
@@ -235,6 +240,10 @@ class _LyricsScreenState extends State<LyricsScreen> {
   }
 
   void _syncCurrentIndex(int index, int linesBefore) {
+    if (_pendingAnimatedSeekIndex != null &&
+        _pendingAnimatedSeekIndex != index) {
+      _pendingAnimatedSeekIndex = null;
+    }
     final provider = _scrollSyncProvider;
     if (provider != null && !_followsLineIndex(provider)) {
       _previousIndex = index;
@@ -242,7 +251,10 @@ class _LyricsScreenState extends State<LyricsScreen> {
       return;
     }
 
-    if (index == _previousIndex) return;
+    if (index == _previousIndex) {
+      _pendingAnimatedSeekIndex = null;
+      return;
+    }
     _previousIndex = index;
 
     if (_isManualScrolling || _scheduledScrollIndex == index) {
@@ -313,6 +325,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
                           itemPositionsListener: _itemPositionsListener,
                           isManualScrolling: _isManualScrolling,
                           onUserInteraction: _handleUserInteraction,
+                          onLineSeek: (index) {
+                            _pendingAnimatedSeekIndex = index;
+                          },
                           onViewportResized: () => _resnapToCurrentIndex(p),
                           onPositionedListMounted: _handlePositionedListMounted,
                         ),
@@ -475,6 +490,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
     // reliable signal that the rendered content shifted.
     final lyricsRef = provider.lyrics;
     if (!identical(lyricsRef, _lastLyricsRef)) {
+      _pendingAnimatedSeekIndex = null;
       _lastLyricsRef = lyricsRef;
       // Re-anchor to absorb height differences that the new lyrics /
       // translation may have introduced in the surrounding lines.

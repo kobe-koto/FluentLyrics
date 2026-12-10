@@ -26,6 +26,7 @@ class LyricsList extends StatefulWidget {
   final ItemPositionsListener itemPositionsListener;
   final bool isManualScrolling;
   final Function(int) onUserInteraction;
+  final ValueChanged<int>? onLineSeek;
 
   /// Called when the viewport size changes (window resize, orientation flip,
   /// pane re-layout). The lyric line widths/heights are now stale so the
@@ -45,6 +46,7 @@ class LyricsList extends StatefulWidget {
     required this.itemPositionsListener,
     required this.isManualScrolling,
     required this.onUserInteraction,
+    this.onLineSeek,
     this.onViewportResized,
     this.onPositionedListMounted,
   });
@@ -355,7 +357,10 @@ class _LyricsListState extends State<LyricsList> {
                               );
                         return GestureDetector(
                           onDoubleTap: provider.controlAbility.canSeek
-                              ? () => provider.seek(lyric.startTime)
+                              ? () {
+                                  widget.onLineSeek?.call(index);
+                                  provider.seek(lyric.startTime);
+                                }
                               : null,
                           behavior: HitTestBehavior.translucent,
                           child: isBlankLine

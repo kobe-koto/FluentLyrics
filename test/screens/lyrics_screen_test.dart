@@ -385,6 +385,21 @@ class _MutableTrackLyricsProvider extends _ScreenTestLyricsProvider {
   @override
   bool get isLoading => _loading;
 
+  @override
+  MediaControlAbility get controlAbility => MediaControlAbility(
+    canPlayPause: false,
+    canGoNext: false,
+    canGoPrevious: false,
+    canSeek: true,
+  );
+
+  @override
+  Future<void> seek(Duration position) async {
+    _index = _lyrics.lastIndexWhere((lyric) => lyric.startTime <= position);
+    showOnly(_index);
+    notifyListeners();
+  }
+
   void setTrack(List<Lyric> lyrics, {int index = 0}) {
     _lyrics = lyrics;
     _result = LyricsResult(lyrics: lyrics, source: '', isSynced: true);
@@ -488,6 +503,82 @@ Future<void> _pumpUntil(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final targetIndex in [8, 11]) {
+    testWidgets('double-tapping line $targetIndex animates the scroll', (
+      tester,
+    ) async {
+      LocaleSettings.setLocaleSync(AppLocale.en);
+      const size = Size(360, 640);
+      final provider = _MutableTrackLyricsProvider();
+      provider.setTrack(
+        List.generate(
+          30,
+          (index) => Lyric(
+            startTime: Duration(seconds: index),
+            text: 'Line $index',
+          ),
+        ),
+        index: 10,
+      );
+
+      addTearDown(() async {
+        await tester.binding.setSurfaceSize(null);
+        provider.dispose();
+      });
+
+      await tester.binding.setSurfaceSize(size);
+      await tester.pumpWidget(_buildHarness(provider));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      final list = tester.widget<ScrollablePositionedList>(
+        find.byType(ScrollablePositionedList),
+      );
+      final positions = list.itemPositionsNotifier!.itemPositions.value;
+      expect(
+        positions.any((position) => position.index == targetIndex),
+        isTrue,
+      );
+      if (targetIndex < 10) {
+        expect(
+          positions.any((position) => position.index == targetIndex - 2),
+          isFalse,
+          reason: 'the portrait anchor is above the visible rows',
+        );
+      }
+
+      final line = find.ancestor(
+        of: find.text('Line $targetIndex'),
+        matching: find.byType(GestureDetector),
+      );
+      expect(line, findsOneWidget);
+      final onDoubleTap = tester.widget<GestureDetector>(line).onDoubleTap!;
+      final positionsNotifier = list.itemPositionsNotifier!.itemPositions;
+      double leadingEdgeFor(int index) => positionsNotifier.value
+          .firstWhere((position) => position.index == index)
+          .itemLeadingEdge;
+      final leadingBefore = leadingEdgeFor(targetIndex);
+      onDoubleTap();
+      await tester.pump();
+
+      expect(provider.currentIndex, targetIndex);
+      final leadingImmediately = leadingEdgeFor(targetIndex);
+      expect(leadingImmediately, closeTo(leadingBefore, 0.01));
+      var moved = false;
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if ((leadingEdgeFor(targetIndex) - leadingImmediately).abs() > 0.01) {
+          moved = true;
+          break;
+        }
+      }
+      expect(moved, isTrue);
+      expect(_isTextVisible(tester, 'Line $targetIndex', size), isTrue);
+      expect(_effectiveOpacity(tester, 'Line $targetIndex'), greaterThan(0.5));
+    });
+  }
 
   testWidgets(
     'resnaps to the current lyric after portrait/landscape branch switches',
