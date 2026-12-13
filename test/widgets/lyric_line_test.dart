@@ -825,6 +825,49 @@ Widget _buildLeavingHarness({
 }
 
 void _leavingTests() {
+  for (final reduceMotion in [false, true]) {
+    testWidgets(
+      'leaving the adjacent row mid-fade keeps its brightness, reduceMotion=$reduceMotion',
+      (tester) async {
+        Widget build(int distance) => _buildApproachingHarness(
+          position: const Duration(milliseconds: 400),
+          isApproaching: false,
+          isHighlighted: distance == 0,
+          inactiveDistance: distance.toDouble(),
+          reduceMotion: reduceMotion,
+          isPlaying: false,
+          blurEnabled: false,
+          withBackground: true,
+        );
+
+        await tester.pumpWidget(build(0));
+        await tester.pumpWidget(build(1));
+        await tester.pump(const Duration(milliseconds: 160));
+        final before = await _paintedWordAlpha(
+          tester,
+          reduceMotion: reduceMotion,
+        );
+        await tester.pumpWidget(build(2));
+        final after = await _paintedWordAlpha(
+          tester,
+          reduceMotion: reduceMotion,
+        );
+        expect(after, closeTo(before, 1));
+        expect(
+          tester
+              .widget<LyricBackgroundLine>(find.byType(LyricBackgroundLine))
+              .rich,
+          isTrue,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          await _paintedWordAlpha(tester, reduceMotion: reduceMotion),
+          closeTo(255 * 0.2, 1),
+        );
+      },
+    );
+  }
+
   testWidgets('a row jumped away from stays rich until out of view', (
     tester,
   ) async {
@@ -851,6 +894,7 @@ Widget _buildApproachingHarness({
   required Duration position,
   bool isApproaching = true,
   bool isHighlighted = false,
+  double inactiveDistance = 1,
   bool reduceMotion = false,
   bool blurEnabled = true,
   bool isPlaying = true,
@@ -897,9 +941,9 @@ Widget _buildApproachingHarness({
           ),
           isHighlighted: isHighlighted,
           isFocus: isHighlighted,
-          isPrerendered: true,
+          isPrerendered: inactiveDistance == 1,
           isApproaching: isApproaching,
-          distance: isHighlighted ? 0 : 1,
+          distance: isHighlighted ? 0 : inactiveDistance,
           blurEnabled: blurEnabled,
           fontSize: 36,
           inactiveScale: 0.85,
@@ -953,7 +997,9 @@ Future<int> _paintedWordAlpha(
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const ValueKey('approaching-row')),
   );
-  final RenderBox word = reduceMotion
+  final RenderBox word = find.text('Hello world').evaluate().isNotEmpty
+      ? tester.renderObject(find.text('Hello world'))
+      : reduceMotion
       ? tester.renderObject(find.text('Hello ').first)
       : tester.allRenderObjects.whereType<RenderLineWideWord>().first;
   // Sample inside the first 36px Ahem glyph, clear of antialiased edges.

@@ -1114,12 +1114,9 @@ class _AnimatedRowOpacityState
 
 /// Whether a row renders rich (per-word) text.
 ///
-/// It follows [rich], except that a row dropping out of it while its words
-/// were [active] (a jump from the current or approaching line straight to a
-/// line further away) stays rich until it has left the viewport. Switching at
-/// once would turn its dimmed, unsung words white while it is still bright;
-/// switching after a delay would land after the scroll has settled. Out of
-/// view, the switch is never seen.
+/// A row whose words were [active] stays rich until it leaves the viewport,
+/// even if it was prerendered as an adjacent row in between. Switching mid-fade
+/// would turn unsung words white; switching later would shift a settled list.
 class _KeepRich extends StatefulWidget {
   const _KeepRich({
     required this.rich,
@@ -1142,45 +1139,24 @@ class _KeepRichState extends State<_KeepRich> {
   /// settles, so a held row lets go only once it has stayed out this long.
   static const Duration _outOfViewGrace = Duration(milliseconds: 250);
 
-  late bool _rich = widget.rich;
   bool _holding = false;
   Timer? _release;
 
   @override
   void didUpdateWidget(_KeepRich oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.rich) {
-      _stopHolding();
-      _rich = true;
-      return;
-    }
-    if (!_rich) return;
-    if (!_holding) {
-      if (!oldWidget.active) {
-        _rich = false;
-        return;
-      }
-      _holding = true;
-    }
-    if (widget.inViewport) {
+    if (oldWidget.rich && oldWidget.active) _holding = true;
+    if (!_holding) return;
+    if (widget.active || widget.inViewport) {
       _release?.cancel();
       _release = null;
       return;
     }
     _release ??= Timer(_outOfViewGrace, () {
       _release = null;
-      if (!mounted || widget.rich || widget.inViewport) return;
-      setState(() {
-        _holding = false;
-        _rich = false;
-      });
+      if (!mounted || widget.active || widget.inViewport) return;
+      setState(() => _holding = false);
     });
-  }
-
-  void _stopHolding() {
-    _release?.cancel();
-    _release = null;
-    _holding = false;
   }
 
   @override
@@ -1190,5 +1166,6 @@ class _KeepRichState extends State<_KeepRich> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _rich);
+  Widget build(BuildContext context) =>
+      widget.builder(context, widget.rich || _holding);
 }
