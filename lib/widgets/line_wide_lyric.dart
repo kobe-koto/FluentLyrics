@@ -376,10 +376,18 @@ class _LineWideLyricState extends State<LineWideLyric>
     if (key == _wordsKey) return;
     _wordsKey = key;
 
+    final wordStyle = _frame.reducedMotion
+        ? style
+        : style.copyWith(
+            fontFeatures: [
+              ...?style.fontFeatures,
+              const ui.FontFeature.disable('liga'),
+            ],
+          );
     final painter = TextPainter(textDirection: direction, textScaler: scaler);
     double measure(String s) {
       painter
-        ..text = TextSpan(text: s, style: style)
+        ..text = TextSpan(text: s, style: wordStyle)
         ..layout();
       return painter.width;
     }
@@ -432,7 +440,7 @@ class _LineWideLyricState extends State<LineWideLyric>
       signals.add(signal);
       Widget child = _LineWideWordWidget(
         word: word,
-        style: widget.style,
+        style: wordStyle,
         frame: _frame,
         signal: signal,
         config: widget.config,

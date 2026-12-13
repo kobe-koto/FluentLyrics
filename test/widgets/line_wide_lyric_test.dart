@@ -4,6 +4,7 @@ import 'package:fluent_lyrics/utils/line_wide_sweep.dart';
 import 'package:fluent_lyrics/widgets/line_wide_lyric.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Duration ms(int v) => Duration(milliseconds: v);
@@ -32,6 +33,7 @@ Widget harness({
   bool disableAnimations = false,
   double devicePixelRatio = 1,
   double top = 0,
+  TextStyle? style,
 }) {
   final effectiveParts = parts ?? _threeWords;
   return MediaQuery(
@@ -49,11 +51,13 @@ Widget harness({
             text: text ?? effectiveParts.map((p) => p.text).join(),
             parts: effectiveParts,
             annotations: annotations,
-            style: const TextStyle(
-              fontSize: 36,
-              color: Color(0xFFFFFFFF),
-              height: 1.2,
-            ),
+            style:
+                style ??
+                const TextStyle(
+                  fontSize: 36,
+                  color: Color(0xFFFFFFFF),
+                  height: 1.2,
+                ),
             annotationStyle: annotations == null
                 ? null
                 : const TextStyle(fontSize: 15, color: Color(0x99FFFFFF)),
@@ -334,6 +338,64 @@ void main() {
   });
 
   group('lift', () {
+    testWidgets('buffet keeps the tip of the second f throughout the lift', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final loader = FontLoader('Outfit')
+          ..addFont(
+            rootBundle.load('assets/fonts/Outfit/VariableFont_wght.ttf'),
+          );
+        await loader.load();
+      });
+      const style = TextStyle(
+        fontFamily: 'Outfit',
+        fontSize: 80,
+        fontWeight: FontWeight.w800,
+        color: Colors.white,
+        height: 1.2,
+      );
+      final parts = [part('buffet', 0, 600)];
+      Future<int> tipAt(int time) async {
+        await tester.pumpWidget(
+          harness(
+            position: ms(time),
+            isPlaying: false,
+            parts: parts,
+            style: style,
+          ),
+        );
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.descendant(
+            of: find.byType(LineWideLyric),
+            matching: find.byType(RepaintBoundary),
+          ),
+        );
+        return (await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final width = image.width;
+          final pixels = (await image.toByteData())!;
+          image.dispose();
+          for (var column = 175; column >= 120; column--) {
+            for (var row = 0; row < 28; row++) {
+              if (pixels.getUint8((row * width + column) * 4 + 3) > 60) {
+                return column;
+              }
+            }
+          }
+          fail('No ink at the top of the second f');
+        }))!;
+      }
+
+      final settled = await tipAt(1200);
+      for (final time in [
+        -1,
+        for (var frame = 0; frame <= 100; frame++) frame * 8,
+      ]) {
+        expect(await tipAt(time), closeTo(settled, 1), reason: 'at ${time}ms');
+      }
+    });
+
     // 'one' graphemes are reached at 50, 150 and 250ms; full lift is 0.05em,
     // 1.8px, which settles on 2 whole physical pixels at the harness's DPR 1.
     testWidgets('each grapheme lifts after the front reaches it', (
