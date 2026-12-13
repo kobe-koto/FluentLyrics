@@ -500,41 +500,24 @@ class LyricLine extends StatelessWidget {
   }
 
   Widget _buildText(BuildContext context, {required bool rich}) {
-    final lyric = this.lyric;
-    final shouldBeRichLine = rich;
-    final text = lyric.text;
-
+    final parts = rich ? lyric.inlineParts : null;
     final annotations = lyric.annotations;
-    if (annotations != null && annotations.isNotEmpty) {
-      // Rich (word level) lines keep their per-word widgets and animations as
-      // the base of the ruby, so annotating a line does not drop rich sync.
-      final parts = lyric.inlineParts;
-      if (shouldBeRichLine && parts != null && parts.length > 1) {
-        if (!reduceMotion) {
-          return _buildLineWide(context);
-        }
-        return _buildRichAnnotatedText(context, annotations, parts);
+    if (parts == null || parts.isEmpty || (reduceMotion && parts.length == 1)) {
+      if (annotations != null && annotations.isNotEmpty) {
+        return _buildAnnotatedText(context, annotations);
       }
-      return _buildAnnotatedText(context, annotations);
-    }
-    if (!shouldBeRichLine ||
-        lyric.inlineParts == null ||
-        lyric.inlineParts!.isEmpty) {
       return Text(
-        text,
-        textAlign: TextAlign.left,
-        style: DefaultTextStyle.of(context).style,
-      );
-    } else if (lyric.inlineParts!.length == 1) {
-      return Text(
-        lyric.inlineParts!.first.text,
+        parts?.singleOrNull?.text ?? lyric.text,
         textAlign: TextAlign.left,
         style: DefaultTextStyle.of(context).style,
       );
     }
 
-    if (!reduceMotion) {
+    if (!reduceMotion && parts.length > 1) {
       return _buildLineWide(context);
+    }
+    if (annotations != null && annotations.isNotEmpty) {
+      return _buildRichAnnotatedText(context, annotations, parts);
     }
 
     final richTextStyle = DefaultTextStyle.of(context).style.copyWith(
@@ -545,7 +528,7 @@ class LyricLine extends StatelessWidget {
       height: 1.2,
     );
 
-    final inlineParts = _getMergedInlineParts(lyric.inlineParts!);
+    final inlineParts = _getMergedInlineParts(parts);
 
     return Text.rich(
       TextSpan(

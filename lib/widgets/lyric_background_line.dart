@@ -60,7 +60,7 @@ class LyricBackgroundLine extends StatelessWidget {
     final text = parts.map((part) => part.text).join();
 
     final Widget child;
-    if (!rich || !isTimed(parts)) {
+    if (!rich || !isTimed(parts) || (!lineWide && parts.length == 1)) {
       child = Text(text, style: style, textAlign: TextAlign.left);
     } else if (lineWide && parts.length > 1) {
       child = LineWideLyric(

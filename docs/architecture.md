@@ -145,7 +145,9 @@ Lyrics are not always one line at a time. A Unison TTML `<p>` may start before t
 
 ### Rich sync animation
 
-A rich-sync line (word-level parts, or annotated parts) is painted one of two ways, chosen by the `reduceMotion` setting (`AppDefaults.reduceMotion`, default `false`):
+A line with a single timed part uses `_RichPart` when `reduceMotion` is off and ordinary line-synced text when it is on. This also applies to annotated lines and background vocals.
+
+For multiple parts, the `reduceMotion` setting (`AppDefaults.reduceMotion`, default `false`) selects one of two animations:
 
 - **Line-wide band (default, `reduceMotion` off).** `LyricLine._buildLineWide` hands the merged parts to `LineWideLyric` (`lib/widgets/line_wide_lyric.dart`, timings in `lib/utils/line_wide_sweep.dart`). One soft band sweeps the whole line, following each word's own timing and carrying across adjacent parts (chained words share one sweep), graphemes lift as the front passes, and a long held note swells and glows. The background-vocal sub line (`LyricBackgroundLine`) gets its own `LineWideLyric`.
 - **Per-part lift-off (`reduceMotion` on).** The pre-line-wide animation: each part is a `_RichPart` that lifts 2px on its own when reached, and runs the progress wipe only when the part is at least `richSyncThreshold` long (and is not a single punctuation mark). The sub line follows the same branch.

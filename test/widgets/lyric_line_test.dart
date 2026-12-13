@@ -319,6 +319,7 @@ Lyric _motionLyric({
 
 Widget _buildMotionHarness({
   required bool reduceMotion,
+  Lyric? lyric,
   Duration adjustedPosition = const Duration(milliseconds: 150),
   Duration partDuration = const Duration(milliseconds: 300),
   Duration richSyncThreshold = const Duration(milliseconds: 800),
@@ -327,10 +328,9 @@ Widget _buildMotionHarness({
   return MaterialApp(
     home: Scaffold(
       body: LyricLine(
-        lyric: _motionLyric(
-          partDuration: partDuration,
-          annotations: annotations,
-        ),
+        lyric:
+            lyric ??
+            _motionLyric(partDuration: partDuration, annotations: annotations),
         isHighlighted: true,
         isFocus: true,
         isPrerendered: false,
@@ -1199,6 +1199,45 @@ void _approachingTests() {
 }
 
 void _motionModeTests() {
+  for (final annotated in [false, true]) {
+    testWidgets(
+      'a single timed part lifts and wipes only with reduce motion off, annotated=$annotated',
+      (tester) async {
+        final lyric = Lyric(
+          startTime: Duration.zero,
+          text: '青空',
+          inlineParts: [
+            LyricInlinePart(
+              startTime: Duration.zero,
+              endTime: const Duration(seconds: 2),
+              text: '青空',
+            ),
+          ],
+          annotations: annotated
+              ? const [FuriganaAnnotation(start: 0, end: 2, reading: 'あおぞら')]
+              : null,
+        );
+
+        await tester.pumpWidget(
+          _buildMotionHarness(reduceMotion: false, lyric: lyric),
+        );
+        expect(find.byType(LineWideLyric), findsNothing);
+        expect(_liftedPartOffsets(tester), [-2.0]);
+        expect(find.byType(ShaderMask), findsOneWidget);
+        if (annotated) expect(find.text('あおぞら'), findsOneWidget);
+
+        await tester.pumpWidget(
+          _buildMotionHarness(reduceMotion: true, lyric: lyric),
+        );
+        expect(find.text('青空'), findsOneWidget);
+        expect(find.byType(LineWideLyric), findsNothing);
+        expect(find.byType(ShaderMask), findsNothing);
+        expect(_liftedPartOffsets(tester), isEmpty);
+        if (annotated) expect(find.text('あおぞら'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets('rich sync defaults to the line-wide band', (tester) async {
     await tester.pumpWidget(_buildDefaultMotionHarness());
     await tester.pump();

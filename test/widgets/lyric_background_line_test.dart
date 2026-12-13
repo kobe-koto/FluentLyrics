@@ -113,6 +113,27 @@ void main() {
     );
   });
 
+  testWidgets(
+    'a single timed background part wipes only with reduce motion off',
+    (tester) async {
+      final lyric = _lyric(background: [_part(1000, 3000, '(echo)')]);
+      final wipe = find.descendant(
+        of: find.byType(LyricBackgroundLine),
+        matching: find.byType(ShaderMask),
+      );
+      await tester.pumpWidget(
+        _harness(lyric, isHighlighted: true, lineWide: true),
+      );
+      expect(wipe, findsOneWidget);
+
+      await tester.pumpWidget(
+        _harness(lyric, isHighlighted: true, lineWide: false),
+      );
+      expect(wipe, findsNothing);
+      expect(find.text('(echo)'), findsOneWidget);
+    },
+  );
+
   testWidgets('reduce motion keeps the background on per-part wipes', (
     tester,
   ) async {
