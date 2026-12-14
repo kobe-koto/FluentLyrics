@@ -95,6 +95,10 @@ class LyricsList extends StatefulWidget {
 }
 
 class _LyricsListState extends State<LyricsList> {
+  late final ValueNotifier<int> _focusIndex;
+
+  void _syncFocus() => _focusIndex.value = widget.provider.currentIndex;
+
   /// Deduplicated set of indices currently considered in-viewport.
   ///
   /// Driven by [ItemPositionsListener.itemPositions] but only notifies when
@@ -114,6 +118,8 @@ class _LyricsListState extends State<LyricsList> {
   @override
   void initState() {
     super.initState();
+    _focusIndex = ValueNotifier(widget.provider.currentIndex);
+    widget.provider.addListener(_syncFocus);
     widget.itemPositionsListener.itemPositions.addListener(_recomputeViewport);
     // Seed initial value once positions are populated post-mount.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -125,6 +131,11 @@ class _LyricsListState extends State<LyricsList> {
   @override
   void didUpdateWidget(covariant LyricsList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.provider != widget.provider) {
+      oldWidget.provider.removeListener(_syncFocus);
+      widget.provider.addListener(_syncFocus);
+      _syncFocus();
+    }
     if (oldWidget.itemPositionsListener != widget.itemPositionsListener) {
       oldWidget.itemPositionsListener.itemPositions.removeListener(
         _recomputeViewport,
@@ -139,6 +150,8 @@ class _LyricsListState extends State<LyricsList> {
   @override
   void dispose() {
     _viewportResizeTimer?.cancel();
+    widget.provider.removeListener(_syncFocus);
+    _focusIndex.dispose();
     widget.itemPositionsListener.itemPositions.removeListener(
       _recomputeViewport,
     );
@@ -340,7 +353,7 @@ class _LyricsListState extends State<LyricsList> {
                           isFocus: state.focus,
                           isPrerendered: state.adjacent,
                           isApproaching: state.approaching,
-                          distance: (index - provider.currentIndex).toDouble(),
+                          index: index,
                           inViewport: state.inViewport,
                           currentPosition: position,
                           resyncGeneration: generation,
@@ -418,7 +431,7 @@ class _LyricsListState extends State<LyricsList> {
     required bool isFocus,
     required bool isPrerendered,
     required bool isApproaching,
-    required double distance,
+    required int index,
     required bool inViewport,
     required Duration currentPosition,
     int resyncGeneration = 0,
@@ -430,7 +443,7 @@ class _LyricsListState extends State<LyricsList> {
       isFocus: isFocus,
       isPrerendered: isPrerendered,
       isApproaching: isApproaching,
-      distance: distance,
+      listPosition: (row: index, focus: _focusIndex),
       isManualScrolling: widget.isManualScrolling,
       blurEnabled: provider.blurEnabled.current,
       inViewport: inViewport,
@@ -1268,7 +1281,6 @@ typedef _LineState = ({
   bool focus,
   bool adjacent,
   bool inViewport,
-  int? distance,
 });
 
 /// Active windows can close between focus changes. Listen to both signals
@@ -1298,14 +1310,12 @@ class _LineStateBuilderState extends State<_LineStateBuilder> {
     final provider = widget.provider;
     final index = widget.index;
     final distance = index - provider.currentIndex;
-    final inViewport = widget.viewport.contains(index);
     return (
       active: provider.activeLines.contains(index),
       approaching: provider.approachingIndex == index,
       focus: distance == 0,
       adjacent: distance.abs() == 1,
-      inViewport: inViewport,
-      distance: inViewport ? distance : null,
+      inViewport: widget.viewport.contains(index),
     );
   }
 

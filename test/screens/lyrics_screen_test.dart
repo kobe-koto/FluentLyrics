@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:fluent_lyrics/constants/app_defaults.dart';
 import 'package:fluent_lyrics/i18n/strings.g.dart';
 import 'package:fluent_lyrics/models/lyric_model.dart';
@@ -11,6 +13,7 @@ import 'package:fluent_lyrics/widgets/lyric_line.dart';
 import 'package:fluent_lyrics/services/media_service.dart';
 import 'package:fluent_lyrics/services/providers/lyrics_cache_service.dart';
 import 'package:fluent_lyrics/services/settings_service.dart';
+import 'package:fluent_lyrics/widgets/line_wide_lyric.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -584,20 +587,42 @@ void main() {
       expect(row(61).isApproaching, isTrue);
       expect(tester.widget(list), same(initialList));
 
+      final distantRow = row(63);
+      T insideRow<T extends Widget>() => tester.widget<T>(
+        find.descendant(
+          of: find.byWidget(distantRow),
+          matching: find.byType(T),
+        ),
+      );
+      double opacity() => insideRow<LyricRowOpacity>().opacity.value;
+      expect(opacity(), closeTo(0.16, 0.001));
+      expect(
+        insideRow<ImageFiltered>().imageFilter,
+        ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+      );
+
       builds.clear();
       await provider.seek(const Duration(seconds: 61));
       await tester.pump();
       expect(tester.widget(list), same(initialList));
-      final buffered = tester
-          .widgetList<LyricLine>(rows)
-          .where((line) => line.inViewport)
-          .map((line) => line.lyric.text);
-      expect(builds, unorderedEquals(buffered));
+      expect(
+        builds,
+        unorderedEquals(['Line 59', 'Line 60', 'Line 61', 'Line 62']),
+      );
       expect(row(60).isFocus, isFalse);
       expect(row(61).isFocus, isTrue);
       expect(row(61).isApproaching, isFalse);
       expect(row(62).isPrerendered, isTrue);
       expect(row(59).isPrerendered, isFalse);
+      expect(row(63), same(distantRow));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(opacity(), inExclusiveRange(0.16, 0.2));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(opacity(), closeTo(0.2, 0.001));
+      expect(
+        insideRow<ImageFiltered>().imageFilter,
+        ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+      );
     });
   }
 

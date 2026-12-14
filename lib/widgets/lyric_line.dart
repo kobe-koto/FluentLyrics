@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../constants/app_defaults.dart';
@@ -50,7 +51,18 @@ class LyricLine extends StatelessWidget {
   /// early so it is already clear when its first word plays.
   final bool isApproaching;
 
-  final double distance; // 0 is current, 1 is adjacent, etc.
+  /// In the scrolling list only the fade and blur follow every focus change.
+  /// Standalone rows can supply a fixed [distance] instead.
+  final ({int row, ValueListenable<int> focus})? listPosition;
+  final double _distance;
+
+  double get distance {
+    final position = listPosition;
+    return position == null
+        ? _distance
+        : (position.row - position.focus.value).toDouble();
+  }
+
   final bool isManualScrolling;
   final bool blurEnabled;
   final bool inViewport;
@@ -95,49 +107,22 @@ class LyricLine extends StatelessWidget {
     required this.adjustedPosition,
     required this.isPlaying,
     this.resyncGeneration = 0,
-    this.distance = 0,
+    this.listPosition,
+    double distance = 0,
     this.isManualScrolling = false,
     this.blurEnabled = true,
     this.inViewport = true,
-  });
+  }) : _distance = distance;
 
   @override
   Widget build(BuildContext context) {
     final lyric = this.lyric;
     final isHighlighted = this.isHighlighted;
     final isFocus = this.isFocus;
-    final distance = this.distance;
-    final isManualScrolling = this.isManualScrolling;
-    final blurEnabled = this.blurEnabled;
     final inViewport = this.inViewport;
     final fontSize = this.fontSize;
     final inactiveScale = this.inactiveScale;
     final translationHighlightOnly = this.translationHighlightOnly;
-
-    const double minOpacity = 0.4;
-    const double approachingOpacity = 0.7;
-
-    // Calculate opacity and blur based on distance
-    // Current line (distance 0) has full opacity and no blur.
-    // Further lines fade and blur out.
-    final double opacity =
-        !inViewport // not in viewport
-        ? minOpacity
-        : isHighlighted // highlighted line
-        ? 1.0
-        : (isManualScrolling
-              ? 0.55 // non-highlighted line during manual scrolling
-              : isApproaching
-              ? approachingOpacity // next line, about to start
-              : (minOpacity / (distance.abs() * 0.5 + 1)).clamp(
-                  0.05,
-                  minOpacity,
-                )); // non-highlighted line
-    final double blur = !inViewport
-        ? 0.0
-        : (isHighlighted || isApproaching || isManualScrolling || !blurEnabled)
-        ? 0.0
-        : (distance.abs() * 1.5).clamp(0.0, 4.0);
 
     // Layout follows the focus row alone: a row can keep its highlight after
     // the focus moved on (an overlapping line that is still sounding), and a
@@ -221,15 +206,18 @@ class LyricLine extends StatelessWidget {
       ),
     );
 
-    final focused = _RowFocus(
-      opacity: opacity,
-      dimWords: _wordsActive,
-      sigma: blur,
-      focusing: isHighlighted || isApproaching,
-      manualScrolling: isManualScrolling,
-      inViewport: inViewport,
-      child: scaledText,
-    );
+    // Keep the same subtree when entering/leaving the viewport so _RowFocus
+    // can snap the blur on entry without remounting the text or its animations.
+    final position = listPosition;
+    final focused = position == null
+        ? _buildRowFocus(scaledText)
+        : ListenableBuilder(
+            listenable: inViewport
+                ? position.focus
+                : const AlwaysStoppedAnimation<int>(0),
+            builder: (context, child) => _buildRowFocus(child!),
+            child: scaledText,
+          );
 
     return AnimatedPadding(
       duration: const Duration(milliseconds: 500),
@@ -239,6 +227,33 @@ class LyricLine extends StatelessWidget {
         horizontal: 24,
       ),
       child: focused,
+    );
+  }
+
+  Widget _buildRowFocus(Widget child) {
+    const minOpacity = 0.4;
+    final delta = distance.abs();
+    final opacity = !inViewport
+        ? minOpacity
+        : isHighlighted
+        ? 1.0
+        : isManualScrolling
+        ? 0.55
+        : isApproaching
+        ? 0.7
+        : (minOpacity / (delta * 0.5 + 1)).clamp(0.05, minOpacity);
+    final blur =
+        inViewport && !_wordsActive && !isManualScrolling && blurEnabled
+        ? (delta * 1.5).clamp(0.0, 4.0)
+        : 0.0;
+    return _RowFocus(
+      opacity: opacity,
+      dimWords: _wordsActive,
+      sigma: blur,
+      focusing: _wordsActive,
+      manualScrolling: isManualScrolling,
+      inViewport: inViewport,
+      child: child,
     );
   }
 
