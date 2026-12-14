@@ -180,44 +180,34 @@ class LyricsProvider with ChangeNotifier {
     stripTimestamps: _settings.experimentalStripTimestampsBeforeRender.current,
   );
 
-  LyricsResult? _timestampStrippedResult;
-  LyricsResult? _timestampStrippedResultSource;
-  List<Lyric>? _timestampStrippedResultLyrics;
-  bool? _timestampStrippedResultRichSync;
+  LyricsResult? _displayResult;
+  LyricsResult? _displayResultSource;
 
+  /// Keep a stable identity for list and credit widgets when rendering a
+  /// stripped view of the same result. Stored lyrics keep their timings.
   LyricsResult get lyricsResult {
-    if (_settings.experimentalStripTimestampsBeforeRender.current) {
-      return _timestampStrippedLyricsResult();
+    final strip = _settings.experimentalStripTimestampsBeforeRender.current;
+    final rich = _settings.richSyncEnabled.current && _lyricsResult.isRichSync;
+    if (!strip && rich == _lyricsResult.isRichSync) {
+      return _lyricsResult;
     }
-    if (!_settings.richSyncEnabled.current && _lyricsResult.isRichSync) {
-      return _lyricsResult.copyWith(
-        isRichSync: false,
-        lyrics: lyrics, // Uses the getter above which strips inline parts
-      );
-    }
-    return _lyricsResult;
-  }
 
-  /// Render-only view of [_lyricsResult]. Stored lyrics keep their timestamps.
-  LyricsResult _timestampStrippedLyricsResult() {
+    final synced = !strip && _lyricsResult.isSynced;
     final displayed = lyrics;
-    final richSyncEnabled = _settings.richSyncEnabled.current;
-    if (identical(_timestampStrippedResultSource, _lyricsResult) &&
-        identical(_timestampStrippedResultLyrics, displayed) &&
-        _timestampStrippedResultRichSync == richSyncEnabled &&
-        _timestampStrippedResult != null) {
-      return _timestampStrippedResult!;
+    final cached = _displayResult;
+    if (cached != null &&
+        identical(_displayResultSource, _lyricsResult) &&
+        identical(cached.lyrics, displayed) &&
+        cached.isSynced == synced &&
+        cached.isRichSync == rich) {
+      return cached;
     }
-    final result = _lyricsResult.copyWith(
-      isSynced: false,
-      isRichSync: richSyncEnabled && _lyricsResult.isRichSync,
+    _displayResultSource = _lyricsResult;
+    return _displayResult = _lyricsResult.copyWith(
+      isSynced: synced,
+      isRichSync: rich,
       lyrics: displayed,
     );
-    _timestampStrippedResult = result;
-    _timestampStrippedResultSource = _lyricsResult;
-    _timestampStrippedResultLyrics = displayed;
-    _timestampStrippedResultRichSync = richSyncEnabled;
-    return result;
   }
 
   LyricsResult? get translationResult =>

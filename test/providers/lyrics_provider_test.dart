@@ -76,12 +76,14 @@ class _FakeSettingsService extends SettingsService {
   _FakeSettingsService({
     this.translationEnabled = true,
     this.cacheEnabled = false,
+    this.richSyncEnabled = true,
   });
 
   List<String>? persistedTranslationTargetLanguages;
   List<String>? persistedTranslationIgnoredLanguages;
   final bool translationEnabled;
   final bool cacheEnabled;
+  final bool richSyncEnabled;
 
   @override
   Future<Setting<T>> readSetting<T>(PrefSetting<T> spec) async {
@@ -184,7 +186,7 @@ class _FakeSettingsService extends SettingsService {
 
   @override
   Future<Setting<bool>> getRichSyncEnabled() async {
-    return const Setting(current: true, defaultValue: true, changed: false);
+    return PrefSettings.richSyncEnabled.settingFromCurrent(richSyncEnabled);
   }
 
   @override
@@ -1786,13 +1788,17 @@ void main() {
     );
 
     Future<(LyricsProvider, _FakeMediaService)> startWith(
-      List<Lyric> lines,
-    ) async {
+      List<Lyric> lines, {
+      bool richSyncEnabled = true,
+    }) async {
       final mediaService = _FakeMediaService(track());
       final provider = LyricsProvider(
         mediaService: mediaService,
         lyricsService: _FakeLyricsService(),
-        settingsService: _FakeSettingsService(translationEnabled: false),
+        settingsService: _FakeSettingsService(
+          translationEnabled: false,
+          richSyncEnabled: richSyncEnabled,
+        ),
         cacheService: _FakeLyricsCacheService(),
       );
       await Future<void>.delayed(Duration.zero);
@@ -1810,6 +1816,38 @@ void main() {
       media.position = Duration(milliseconds: ms);
       media.emitChange();
     }
+
+    test('line changes reuse the result with word timing stripped', () async {
+      final lines = [
+        Lyric(
+          startTime: Duration.zero,
+          text: 'first',
+          inlineParts: [
+            LyricInlinePart(
+              startTime: Duration.zero,
+              endTime: const Duration(seconds: 1),
+              text: 'first',
+            ),
+          ],
+        ),
+        lyric('second', 2),
+      ];
+      final (provider, media) = await startWith(lines, richSyncEnabled: false);
+      addTearDown(provider.dispose);
+      final result = provider.lyricsResult;
+      expect(result.isSynced, isTrue);
+      expect(result.isRichSync, isFalse);
+      expect(result.lyrics.first.inlineParts, isNull);
+      position(media, 2000);
+      expect(provider.currentIndex, 1);
+      expect(provider.lyricsResult, same(result));
+
+      await provider.selectCandidate(
+        LyricsResult(lyrics: lines, source: 'New'),
+      );
+      expect(provider.lyricsResult.source, 'New');
+      expect(provider.lyricsResult, isNot(same(result)));
+    });
 
     /// `first` holds 0-10s while `second` answers 5-12s over its end, and
     /// `third`/`fourth` share a start of 12s with no usable end (`third` is
