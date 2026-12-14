@@ -1021,6 +1021,10 @@ class _RowFocusState extends State<_RowFocus>
 
   @override
   Widget build(BuildContext context) {
+    // Impeller's blur radius is zero up to half a physical pixel of sigma.
+    // Opening a filter layer that early can clip the first glyph diagonally
+    // as the row shrinks. The row scale is inside the filter.
+    final minSigma = 0.5 / MediaQuery.devicePixelRatioOf(context);
     return _AnimatedRowOpacity(
       duration: _quickFade ? lyricRowFocusInDuration : lyricRowFocusOutDuration,
       curve: _quickFade ? lyricRowFocusInCurve : lyricRowFocusOutCurve,
@@ -1031,10 +1035,8 @@ class _RowFocusState extends State<_RowFocus>
         child: widget.child,
         builder: (context, child) {
           final sigma = _sigma;
-          // Changing the sigma only updates the layer; toggling it repaints
-          // the row, so it toggles only at the ends of a tween.
           return ImageFiltered(
-            enabled: sigma > 0.01,
+            enabled: sigma > minSigma,
             imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
             child: child,
           );

@@ -780,6 +780,36 @@ void _focusTests() {
     await tester.pump(const Duration(milliseconds: 700));
     expect(_blurred(tester), isTrue);
   });
+
+  for (final dpr in [1.0, 2.0]) {
+    testWidgets('focus transitions skip zero-radius blur at DPR $dpr', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = dpr;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      Widget row(bool highlighted) => _buildApproachingHarness(
+        position: const Duration(seconds: 3),
+        isHighlighted: highlighted,
+        isApproaching: false,
+        isPlaying: false,
+      );
+
+      await tester.pumpWidget(row(true));
+      await tester.pumpWidget(row(false));
+      // At 336ms Impeller could drop the first glyph's upper-left triangle.
+      await tester.pump(const Duration(milliseconds: 336));
+      expect(_blurred(tester), isFalse);
+      // At 456ms sigma is about 0.27 logical pixels.
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(_blurred(tester), dpr == 2);
+      await tester.pumpAndSettle();
+      expect(_blurred(tester), isTrue);
+
+      await tester.pumpWidget(row(true));
+      await tester.pump(lyricRowFocusInDuration ~/ 2);
+      expect(_blurred(tester), isFalse);
+    });
+  }
 }
 
 Widget _buildLeavingHarness({
