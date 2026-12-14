@@ -565,10 +565,26 @@ void main() {
       LyricLine row(int index) => tester
           .widgetList<LyricLine>(rows)
           .singleWhere((line) => line.lyric.text == 'Line $index');
-      expect(
-        tester.widgetList<LyricLine>(rows).any((line) => !line.inViewport),
-        isTrue,
-      );
+      void checkViewportBuffer() {
+        final visible =
+            initialList.itemPositionsNotifier!.itemPositions.value
+                .map((position) => position.index)
+                .toList()
+              ..sort();
+        final buffered = tester
+            .widgetList<LyricLine>(rows)
+            .where((line) => line.inViewport);
+        expect(
+          buffered.map((line) => line.lyric.text),
+          unorderedEquals([
+            for (var i = visible.first - 2; i <= visible.last + 2; i++)
+              'Line $i',
+          ]),
+        );
+        expect(buffered.length, lessThan(rows.evaluate().length));
+      }
+
+      checkViewportBuffer();
       expect(row(59).isHighlighted, isTrue);
       final builds = _recordLineBuilds();
       provider.showOnly(60);
@@ -623,6 +639,8 @@ void main() {
         insideRow<ImageFiltered>().imageFilter,
         ImageFilter.blur(sigmaX: 3, sigmaY: 3),
       );
+      await tester.pump();
+      checkViewportBuffer();
     });
   }
 

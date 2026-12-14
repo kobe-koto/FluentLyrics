@@ -99,11 +99,6 @@ class _LyricsListState extends State<LyricsList> {
 
   void _syncFocus() => _focusIndex.value = widget.provider.currentIndex;
 
-  /// Deduplicated set of indices currently considered in-viewport.
-  ///
-  /// Driven by [ItemPositionsListener.itemPositions] but only notifies when
-  /// the resulting set actually changes, so per-line ValueListenableBuilders
-  /// don't rebuild on every scroll tick.
   final _InViewportNotifier _inViewport = _InViewportNotifier();
 
   /// Viewport size last reported by [LayoutBuilder]. Tracked so the embedder
@@ -160,26 +155,23 @@ class _LyricsListState extends State<LyricsList> {
   }
 
   void _recomputeViewport() {
-    final positions = widget.itemPositionsListener.itemPositions.value;
-    if (positions.isEmpty) {
-      _inViewport.update(const <int>{});
+    final positions = widget.itemPositionsListener.itemPositions.value.iterator;
+    if (!positions.moveNext()) {
+      _inViewport.update(0, -1);
       return;
     }
 
-    var minIndex = 1 << 30;
-    var maxIndex = -(1 << 30);
-    for (final pos in positions) {
-      if (pos.index < minIndex) minIndex = pos.index;
-      if (pos.index > maxIndex) maxIndex = pos.index;
+    var minIndex = positions.current.index;
+    var maxIndex = minIndex;
+    while (positions.moveNext()) {
+      final index = positions.current.index;
+      if (index < minIndex) minIndex = index;
+      if (index > maxIndex) maxIndex = index;
     }
-    final lower = minIndex - _inViewportRadius;
-    final upper = maxIndex + _inViewportRadius;
-
-    final next = <int>{};
-    for (int i = lower; i <= upper; i++) {
-      next.add(i);
-    }
-    _inViewport.update(next);
+    _inViewport.update(
+      minIndex - _inViewportRadius,
+      maxIndex + _inViewportRadius,
+    );
   }
 
   /// Called from the LayoutBuilder on every layout pass. Detects an actual
@@ -1258,19 +1250,18 @@ class _MountReporterState extends State<_MountReporter> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// ChangeNotifier-backed set of viewport indices that only notifies when the
-/// set's contents actually change. This keeps per-line in-viewport listeners
-/// from rebuilding on every scroll tick.
+/// Inclusive bounds of the visible rows plus the animation buffer. Sub-row
+/// scrolls keep both bounds, so there is no work for the row listeners.
 class _InViewportNotifier extends ChangeNotifier {
-  Set<int> _value = const <int>{};
+  int _first = 0;
+  int _last = -1;
 
-  Set<int> get value => _value;
+  bool contains(int index) => index >= _first && index <= _last;
 
-  bool contains(int index) => _value.contains(index);
-
-  void update(Set<int> next) {
-    if (setEquals(_value, next)) return;
-    _value = next;
+  void update(int first, int last) {
+    if (first == _first && last == _last) return;
+    _first = first;
+    _last = last;
     notifyListeners();
   }
 }
