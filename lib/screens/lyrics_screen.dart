@@ -64,8 +64,6 @@ class _LyricsScreenState extends State<LyricsScreen> {
   String? _lastTitle;
   String? _lastArtist;
   bool _isForceReloading = false;
-  bool _isScrubbing = false;
-  double _scrubValue = 0.0;
   LyricsProvider? _scrollSyncProvider;
   LyricsProvider? _wakelockProvider;
   bool? _lastKeepScreenOn;
@@ -343,26 +341,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
                   isLandscape: isLandscape,
                 );
 
-                final controlAreaWidget = _ControlSection(
-                  provider: provider,
-                  isScrubbing: _isScrubbing,
-                  scrubValue: _scrubValue,
-                  onScrubChanged: (value) {
-                    setState(() {
-                      _isScrubbing = true;
-                      _scrubValue = value;
-                    });
-                  },
-                  onScrubEnd: (value) {
-                    final totalMs =
-                        provider.currentMetadata?.duration.inMilliseconds ?? 1;
-                    final ms = (value * totalMs).round();
-                    provider.seek(Duration(milliseconds: ms));
-                    setState(() {
-                      _isScrubbing = false;
-                    });
-                  },
-                );
+                final controlAreaWidget = _ControlSection(provider: provider);
 
                 if (isLandscape) {
                   return Center(
@@ -971,18 +950,8 @@ class _HeaderSection extends StatelessWidget {
 /// not rebuild this Selector.
 class _ControlSection extends StatelessWidget {
   final LyricsProvider provider;
-  final bool isScrubbing;
-  final double scrubValue;
-  final Function(double) onScrubChanged;
-  final Function(double) onScrubEnd;
 
-  const _ControlSection({
-    required this.provider,
-    required this.isScrubbing,
-    required this.scrubValue,
-    required this.onScrubChanged,
-    required this.onScrubEnd,
-  });
+  const _ControlSection({required this.provider});
 
   @override
   Widget build(BuildContext context) {
@@ -1003,15 +972,7 @@ class _ControlSection extends StatelessWidget {
         offsetMs: p.trackOffset.inMilliseconds,
         durationMs: p.currentMetadata?.duration.inMilliseconds ?? 0,
       ),
-      builder: (context, _, _) {
-        return LyricsControlArea(
-          provider: provider,
-          isScrubbing: isScrubbing,
-          scrubValue: scrubValue,
-          onScrubChanged: onScrubChanged,
-          onScrubEnd: onScrubEnd,
-        );
-      },
+      builder: (context, _, _) => LyricsControlArea(provider: provider),
     );
   }
 }

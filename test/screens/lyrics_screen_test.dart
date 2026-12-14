@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeMediaController implements MediaController {
   @override
@@ -501,8 +502,64 @@ Future<void> _pumpUntil(
   }
 }
 
+/// Includes rows in the list's off-screen cache. Start recording once the
+/// initial scroll has settled.
+List<String> _recordLineBuilds() {
+  final lines = <String>[];
+  final previous = debugOnRebuildDirtyWidget;
+  debugOnRebuildDirtyWidget = (element, builtOnce) {
+    previous?.call(element, builtOnce);
+    final widget = element.widget;
+    if (widget is LyricLine) lines.add(widget.lyric.text);
+  };
+  addTearDown(() => debugOnRebuildDirtyWidget = previous);
+  return lines;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('scrubbing previews the position without rebuilding lyrics', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _MutableTrackLyricsProvider();
+    addTearDown(provider.dispose);
+    provider.setTrack(
+      List.generate(
+        6,
+        (index) => Lyric(
+          startTime: Duration(seconds: index * 30),
+          text: 'Line $index',
+        ),
+      ),
+    );
+    await tester.pumpWidget(_buildHarness(provider));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(LyricLine), findsWidgets);
+
+    Slider slider() => tester.widget<Slider>(find.byType(Slider));
+    final builds = _recordLineBuilds();
+    slider().onChanged!(0.25);
+    await tester.pump();
+    expect(find.text('00:45'), findsOneWidget);
+    slider().onChanged!(0.5);
+    provider.currentPositionNotifier.value = const Duration(seconds: 1);
+    await tester.pump();
+    expect(slider().value, 0.5);
+    expect(find.text('01:30'), findsOneWidget);
+    expect(provider.currentIndex, 0);
+    expect(builds, isEmpty);
+
+    slider().onChangeEnd!(0.5);
+    await tester.pump();
+    expect(provider.currentIndex, 3);
+    provider.currentPositionNotifier.value = const Duration(seconds: 91);
+    await tester.pump();
+    expect(find.text('01:31'), findsOneWidget);
+  });
 
   for (final targetIndex in [8, 11]) {
     testWidgets('double-tapping line $targetIndex animates the scroll', (

@@ -4,32 +4,11 @@ import '../../../providers/lyrics_provider.dart';
 
 class LyricsControlArea extends StatelessWidget {
   final LyricsProvider provider;
-  final bool isScrubbing;
-  final double scrubValue;
-  final Function(double) onScrubChanged;
-  final Function(double) onScrubEnd;
 
-  const LyricsControlArea({
-    super.key,
-    required this.provider,
-    required this.isScrubbing,
-    required this.scrubValue,
-    required this.onScrubChanged,
-    required this.onScrubEnd,
-  });
-
-  String _formatDuration(Duration duration) {
-    String twoDigits(int n) => n.toString().padLeft(2, '0');
-    String twoDigitMinutes = twoDigits(duration.inMinutes.remainder(60));
-    String twoDigitSeconds = twoDigits(duration.inSeconds.remainder(60));
-    return '$twoDigitMinutes:$twoDigitSeconds';
-  }
+  const LyricsControlArea({super.key, required this.provider});
 
   @override
   Widget build(BuildContext context) {
-    final metadata = provider.currentMetadata;
-    final totalMs = metadata?.duration.inMilliseconds ?? 1;
-
     final canAdjustOffset = provider.canAdjustTrackOffset;
     final offsetSeconds = provider.trackOffset.inMilliseconds / 1000.0;
     final offsetText =
@@ -104,82 +83,7 @@ class LyricsControlArea extends StatelessWidget {
 
           const SizedBox(height: 4),
 
-          // Progress slider and elapsed/total display
-          ValueListenableBuilder<Duration>(
-            valueListenable: provider.currentPositionNotifier,
-            builder: (context, currentPosition, child) {
-              final currentMs = currentPosition.inMilliseconds;
-              final progress = (currentMs / totalMs).clamp(0.0, 1.0);
-
-              return Column(
-                children: [
-                  SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      activeTrackColor: Colors.white,
-                      inactiveTrackColor: Colors.white.withValues(alpha: 0.1),
-                      disabledActiveTrackColor: Colors.white,
-                      disabledInactiveTrackColor: Colors.white.withValues(
-                        alpha: 0.1,
-                      ),
-                      thumbColor: Colors.white,
-                      trackHeight: 4,
-                      thumbShape: provider.controlAbility.canSeek
-                          ? const RoundSliderThumbShape(enabledThumbRadius: 6)
-                          : SliderComponentShape.noThumb,
-                      overlayColor: Colors.white.withValues(alpha: 0.1),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 18,
-                      ),
-                      trackShape: _CustomSliderTrackShape(),
-                    ),
-                    child: RepaintBoundary(
-                      child: Slider(
-                        value: isScrubbing ? scrubValue : progress,
-                        onChanged: provider.controlAbility.canSeek
-                            ? (value) => onScrubChanged(value)
-                            : null,
-                        onChangeEnd: (value) => onScrubEnd(value),
-                      ),
-                    ),
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      RepaintBoundary(
-                        child: Text(
-                          _formatDuration(
-                            isScrubbing
-                                ? Duration(
-                                    milliseconds: (scrubValue * totalMs)
-                                        .round(),
-                                  )
-                                : currentPosition,
-                          ),
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.6),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                      RepaintBoundary(
-                        child: Text(
-                          _formatDuration(metadata?.duration ?? Duration.zero),
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.6),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
+          _PlaybackProgress(provider: provider),
 
           // Playback controls
           Row(
@@ -226,6 +130,111 @@ class LyricsControlArea extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Keeps the drag preview local while playback samples continue to arrive.
+class _PlaybackProgress extends StatefulWidget {
+  const _PlaybackProgress({required this.provider});
+
+  final LyricsProvider provider;
+
+  @override
+  State<_PlaybackProgress> createState() => _PlaybackProgressState();
+}
+
+class _PlaybackProgressState extends State<_PlaybackProgress> {
+  double? _preview;
+
+  String _formatDuration(Duration duration) {
+    String twoDigits(int n) => n.toString().padLeft(2, '0');
+    String twoDigitMinutes = twoDigits(duration.inMinutes.remainder(60));
+    String twoDigitSeconds = twoDigits(duration.inSeconds.remainder(60));
+    return '$twoDigitMinutes:$twoDigitSeconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = widget.provider;
+    final duration = provider.currentMetadata?.duration ?? Duration.zero;
+    final totalMs = duration.inMilliseconds;
+    return ValueListenableBuilder<Duration>(
+      valueListenable: provider.currentPositionNotifier,
+      builder: (context, currentPosition, child) {
+        final currentMs = currentPosition.inMilliseconds;
+        final progress = totalMs > 0
+            ? (currentMs / totalMs).clamp(0.0, 1.0)
+            : 0.0;
+
+        return Column(
+          children: [
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: Colors.white,
+                inactiveTrackColor: Colors.white.withValues(alpha: 0.1),
+                disabledActiveTrackColor: Colors.white,
+                disabledInactiveTrackColor: Colors.white.withValues(alpha: 0.1),
+                thumbColor: Colors.white,
+                trackHeight: 4,
+                thumbShape: provider.controlAbility.canSeek
+                    ? const RoundSliderThumbShape(enabledThumbRadius: 6)
+                    : SliderComponentShape.noThumb,
+                overlayColor: Colors.white.withValues(alpha: 0.1),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
+                trackShape: _CustomSliderTrackShape(),
+              ),
+              child: RepaintBoundary(
+                child: Slider(
+                  value: _preview ?? progress,
+                  onChanged: provider.controlAbility.canSeek
+                      ? (value) => setState(() => _preview = value)
+                      : null,
+                  onChangeEnd: (value) {
+                    setState(() => _preview = null);
+                    provider.seek(
+                      Duration(milliseconds: (value * totalMs).round()),
+                    );
+                  },
+                ),
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                RepaintBoundary(
+                  child: Text(
+                    _formatDuration(
+                      _preview != null
+                          ? Duration(
+                              milliseconds: (_preview! * totalMs).round(),
+                            )
+                          : currentPosition,
+                    ),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.6),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                RepaintBoundary(
+                  child: Text(
+                    _formatDuration(duration),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.6),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
