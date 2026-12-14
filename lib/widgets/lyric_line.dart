@@ -153,12 +153,15 @@ class LyricLine extends StatelessWidget {
         style: lineStyle,
         child: Builder(
           builder: (context) {
-            final mainText = _KeepRich(
-              rich: isHighlighted || isPrerendered,
-              active: _wordsActive,
-              inViewport: inViewport,
-              builder: (context, rich) => _buildText(context, rich: rich),
-            );
+            final mainText = (lyric.inlineParts?.isNotEmpty ?? false)
+                ? _KeepRich(
+                    lyric: lyric,
+                    rich: isHighlighted || isPrerendered,
+                    active: _wordsActive,
+                    inViewport: inViewport,
+                    builder: (context, rich) => _buildText(context, rich: rich),
+                  )
+                : _buildText(context, rich: false);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -181,7 +184,10 @@ class LyricLine extends StatelessWidget {
                     alignment: Alignment.topLeft,
                     clipBehavior: Clip.none,
                     child: _KeepRich(
-                      rich: isHighlighted || isPrerendered,
+                      lyric: lyric,
+                      rich:
+                          (isHighlighted || isPrerendered) &&
+                          LyricBackgroundLine.isTimed(lyric.backgroundParts!),
                       active: _wordsActive,
                       inViewport: inViewport,
                       builder: (context, rich) => LyricBackgroundLine(
@@ -1136,12 +1142,14 @@ class _AnimatedRowOpacityState
 /// would turn unsung words white; switching later would shift a settled list.
 class _KeepRich extends StatefulWidget {
   const _KeepRich({
+    required this.lyric,
     required this.rich,
     required this.active,
     required this.inViewport,
     required this.builder,
   });
 
+  final Lyric lyric;
   final bool rich;
   final bool active;
   final bool inViewport;
@@ -1158,20 +1166,42 @@ class _KeepRichState extends State<_KeepRich> {
 
   bool _holding = false;
   Timer? _release;
+  ({double width, double height})? _offscreenSize;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _offscreenSize = null;
+  }
 
   @override
   void didUpdateWidget(_KeepRich oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.lyric != widget.lyric) _offscreenSize = null;
+    if (_offscreenSize != null && (widget.inViewport || widget.rich)) {
+      _offscreenSize = null;
+      _holding = true;
+    }
     if (oldWidget.rich && oldWidget.active) _holding = true;
     if (!_holding) return;
-    if (widget.active || widget.inViewport) {
+    if (widget.rich || widget.active || widget.inViewport) {
       _release?.cancel();
       _release = null;
       return;
     }
     _release ??= Timer(_outOfViewGrace, () {
       _release = null;
-      if (!mounted || widget.active || widget.inViewport) return;
+      if (!mounted || widget.rich || widget.active || widget.inViewport) return;
+      // An offscreen row still contributes to the scroll extent. Replacing
+      // word placeholders with plain text can change wrapping and move every
+      // visible row after the scroll has already settled.
+      final box = context.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize) {
+        _offscreenSize = (
+          width: box.constraints.maxWidth,
+          height: box.size.height,
+        );
+      }
       setState(() => _holding = false);
     });
   }
@@ -1183,6 +1213,18 @@ class _KeepRichState extends State<_KeepRich> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      widget.builder(context, widget.rich || _holding);
+  Widget build(BuildContext context) {
+    final child = widget.builder(context, widget.rich || _holding);
+    final size = _offscreenSize;
+    if (size == null) return child;
+    // Discard the measurement when the text style or scaling changes.
+    DefaultTextStyle.of(context);
+    MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth != size.width) return child;
+        return SizedBox(height: size.height, child: child);
+      },
+    );
+  }
 }

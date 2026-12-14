@@ -15,6 +15,7 @@ import 'package:fluent_lyrics/services/settings_service.dart';
 import 'package:fluent_lyrics/widgets/line_wide_lyric.dart';
 import 'package:fluent_lyrics/widgets/lyric_line.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -662,6 +663,113 @@ void main() {
       checkViewportBuffer();
     });
   }
+
+  testWidgets('releasing a scrolled-off rich row keeps visible rows still', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    await tester.runAsync(() async {
+      final loader = FontLoader('Outfit')
+        ..addFont(rootBundle.load('assets/fonts/Outfit/VariableFont_wght.ttf'));
+      await loader.load();
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final provider = _MutableTrackLyricsProvider();
+    addTearDown(provider.dispose);
+    provider.setFontSize(36);
+    // With Outfit the word placeholders add height on each wrapped line.
+    List<LyricInlinePart> parts(List<String> words) => [
+      for (final (j, word) in words.indexed)
+        LyricInlinePart(
+          text: word,
+          startTime: Duration(seconds: 10, milliseconds: j * 150),
+          endTime: Duration(seconds: 10, milliseconds: (j + 1) * 150),
+        ),
+    ];
+    final lyrics = List.generate(
+      40,
+      (i) => Lyric(
+        startTime: Duration(seconds: i),
+        text: 'Line $i',
+      ),
+    );
+    const words = ['Singing ', 'the ', 'same ', 'song ', 'on ', 'repeat'];
+    lyrics[10] = lyrics[10].copyWith(
+      text: words.join(),
+      inlineParts: parts(words),
+      backgroundParts: parts(['oh ', 'yeah']),
+    );
+    provider.setTrack(lyrics, index: 10);
+    await tester.pumpWidget(_buildHarness(provider));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final oldRow = find.byWidgetPredicate(
+      (w) => w is LyricLine && w.lyric == lyrics[10],
+      skipOffstage: false,
+    );
+    final richLines = find.byType(LineWideLyric, skipOffstage: false);
+    expect(richLines, findsNWidgets(2));
+    final paragraphs = find.descendant(
+      of: oldRow,
+      matching: find.byType(AnimatedSize, skipOffstage: false),
+      skipOffstage: false,
+    );
+    List<double> heights() => [
+      for (final element in paragraphs.evaluate())
+        (element.renderObject! as RenderBox).size.height,
+    ];
+    final richHeights = heights();
+    expect(richHeights, hasLength(2));
+    // Scroll through the two preceding lines and the two-row blur buffer.
+    for (var index = 11; index <= 15; index++) {
+      await provider.seek(lyrics[index].startTime);
+      await tester.pump();
+      for (var frame = 0; frame < 14; frame++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+    }
+    expect(tester.widget<LyricLine>(oldRow).inViewport, isFalse);
+    final visible = [for (var i = 14; i <= 16; i++) find.text('Line $i')];
+    final tops = visible.map(tester.getTopLeft).toList();
+    for (var frame = 0; frame < 15; frame++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      for (final (i, row) in visible.indexed) {
+        expect(tester.getTopLeft(row).dy, closeTo(tops[i].dy, 0.01));
+      }
+    }
+    expect(richLines, findsNothing);
+    expect(heights(), richHeights);
+
+    // Scroll the same cached row back into the buffer, still inactive.
+    final cached = tester.element(oldRow);
+    final scroll = Scrollable.of(cached).position;
+    final offset = scroll.pixels;
+    scroll.jumpTo(offset - tester.getSize(visible.first).height * 2);
+    await tester.pump();
+    await tester.pump();
+    expect(tester.element(oldRow), same(cached));
+    expect(tester.widget<LyricLine>(oldRow).inViewport, isTrue);
+    expect(richLines, findsNWidgets(2));
+    expect(heights(), richHeights);
+
+    scroll.jumpTo(offset);
+    await tester.pump();
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    expect(richLines, findsNothing);
+    provider.setFontSize(24);
+    await tester.pump();
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    expect(heights().first, lessThan(richHeights.first));
+    expect(heights().last, lessThan(richHeights.last));
+  });
 
   testWidgets('font and credit updates reach an unchanged lyrics list', (
     tester,
