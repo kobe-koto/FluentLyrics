@@ -2120,6 +2120,39 @@ void main() {
       provider.dispose();
     });
 
+    test(
+      'a long overlap survives intervening rows and reverse seeks',
+      () async {
+        final lines = List.generate(
+          100,
+          (i) => Lyric(
+            startTime: Duration(seconds: i),
+            endTime: i == 4
+                ? const Duration(milliseconds: 80500)
+                : Duration(seconds: i, milliseconds: 200),
+            text: 'row $i',
+          ),
+        );
+        final (provider, media) = await startWith(lines);
+        addTearDown(provider.dispose);
+
+        position(media, 80499);
+        expect(provider.activeLines.value, {4, 80});
+        position(media, 80500);
+        expect(provider.activeLines.value, {80});
+        position(media, 99500);
+        expect(provider.activeLines.value, {99});
+
+        await provider.seek(const Duration(milliseconds: 40750));
+        expect(provider.activeLines.value, {4, 40});
+        final replacement = List.of(lines)..[4] = lyric('short', 4);
+        await provider.selectCandidate(
+          LyricsResult(lyrics: replacement, source: 'Replacement'),
+        );
+        expect(provider.activeLines.value, {40});
+      },
+    );
+
     test('a degenerate window never crashes nor sticks', () async {
       final (provider, media) = await startWith([
         Lyric(

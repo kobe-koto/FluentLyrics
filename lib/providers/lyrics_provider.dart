@@ -33,6 +33,12 @@ import '../utils/translation_helper.dart';
 
 part 'lyrics_provider_fetch.dart';
 
+typedef _ActiveWindows = ({
+  List<Lyric> source,
+  List<Duration?> ends,
+  List<int> firstAtStart,
+});
+
 class LyricsProvider with ChangeNotifier {
   final MediaService mediaService;
   final LyricsService _lyricsService;
@@ -79,10 +85,7 @@ class LyricsProvider with ChangeNotifier {
   int _approachingIndex = -1;
   final ActiveLineSet _activeLines = ActiveLineSet();
 
-  /// Memo for [_activeWindowEnds], keyed on the raw lyrics list identity. It
-  /// is recomputed once per lyrics result, not once per position tick.
-  List<Duration?>? _activeWindowEndsCache;
-  List<Lyric>? _activeWindowEndsSource;
+  _ActiveWindows? _activeWindowsCache;
   Timer? _lineBoundaryTimer;
   final Stopwatch _positionClock = Stopwatch()..start();
 
@@ -1807,21 +1810,23 @@ class LyricsProvider with ChangeNotifier {
   /// Recomputes [activeLines] for [adjustedPosition], or clears it when there
   /// is no timed line to show.
   ///
-  /// Each row keeps its own window, so an overlapping line stays active until
-  /// its own end even after the next one has started. [ActiveLineSet] drops a
-  /// tick that leaves the membership unchanged, so this is cheap to run on
-  /// every position poll.
+  /// The focus search already found the last row that has started. Only rows
+  /// still sounding at that row's start can possibly be active now.
   void _updateActiveLines(Duration? adjustedPosition) {
-    if (adjustedPosition == null) {
+    if (adjustedPosition == null || _focusIndex < 0) {
       _activeLines.update(const <int>{});
       return;
     }
-    final lines = _lyricsResult.lyrics;
-    final ends = _activeWindowEnds();
+    final windows = _activeWindows();
+    final first = windows.firstAtStart[_focusIndex];
+    if (first == _focusIndex &&
+        _activeLines.value.length == 1 &&
+        _activeLines.contains(_focusIndex)) {
+      return;
+    }
     final active = <int>{};
-    for (var i = 0; i < lines.length; i++) {
-      if (lines[i].startTime > adjustedPosition) break;
-      final end = ends[i];
+    for (var i = first; i <= _focusIndex; i++) {
+      final end = windows.ends[i];
       if (end == null || adjustedPosition < end) active.add(i);
     }
     _activeLines.update(active);
@@ -1852,10 +1857,10 @@ class LyricsProvider with ChangeNotifier {
   /// The result is memoized on the lyrics list identity: this runs on every
   /// position tick and on every boundary-timer arm, and the times only change
   /// with the lyrics result.
-  List<Duration?> _activeWindowEnds() {
+  _ActiveWindows _activeWindows() {
     final lines = _lyricsResult.lyrics;
-    final cached = _activeWindowEndsCache;
-    if (cached != null && identical(_activeWindowEndsSource, lines)) {
+    final cached = _activeWindowsCache;
+    if (cached != null && identical(cached.source, lines)) {
       return cached;
     }
     final ends = List<Duration?>.filled(lines.length, null);
@@ -1876,9 +1881,26 @@ class LyricsProvider with ChangeNotifier {
         nextStart = line.startTime;
       }
     }
-    _activeWindowEndsSource = lines;
-    _activeWindowEndsCache = ends;
-    return ends;
+
+    // Starts are sorted, so once a whole prefix has ended it can be skipped
+    // for every later focus. A long duet part can outlive many shorter rows.
+    // Store the bound per focus so backwards seeks use the same lookup.
+    final firstAtStart = List<int>.filled(lines.length, 0);
+    var first = 0;
+    for (var i = 1; i < lines.length; i++) {
+      final start = lines[i].startTime;
+      while (first < i) {
+        final end = ends[first];
+        if (end == null || end > start) break;
+        first++;
+      }
+      firstAtStart[i] = first;
+    }
+    return _activeWindowsCache = (
+      source: lines,
+      ends: ends,
+      firstAtStart: firstAtStart,
+    );
   }
 
   bool get _hasTimedLines =>
@@ -1922,7 +1944,7 @@ class LyricsProvider with ChangeNotifier {
     }
     // An active row's own end, so a row that overlaps the next one drops its
     // highlight on time instead of at the following position poll.
-    final ends = _activeWindowEnds();
+    final ends = _activeWindows().ends;
     for (final index in _activeLines.value) {
       if (index < 0 || index >= ends.length) continue;
       final end = ends[index];
