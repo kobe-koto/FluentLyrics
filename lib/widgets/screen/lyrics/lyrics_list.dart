@@ -9,7 +9,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../i18n/strings.g.dart';
 import '../../../models/lyric_model.dart';
 import '../../../models/lyric_provider_type.dart';
-import '../../../providers/active_line_set.dart';
 import '../../../providers/lyrics_provider.dart';
 import '../../../utils/interlude_indicator_helper.dart';
 import '../../lyric_line.dart';
@@ -50,6 +49,46 @@ class LyricsList extends StatefulWidget {
     this.onViewportResized,
     this.onPositionedListMounted,
   });
+
+  /// Inputs that require rebuilding the list or its credits. The display
+  /// pipeline reuses the same list while the rendered lyrics are unchanged.
+  /// Each row tracks its own playback and viewport state separately.
+  static Record displayInputs(LyricsProvider provider) {
+    if (provider.isLoading) return (provider, provider.loadingStatus);
+    final lyrics = provider.lyrics;
+    final result = provider.lyricsResult;
+    if (lyrics.isEmpty) {
+      return (
+        provider,
+        provider.currentMetadata == null,
+        result.isPureMusic,
+        provider.fetchFailureMessage,
+      );
+    }
+    final content = (
+      provider,
+      lyrics,
+      result,
+      provider.translationResult,
+      provider.fontSize.current,
+      provider.isPlaying,
+    );
+    if (!result.isSynced) return (content, provider.currentMetadata?.duration);
+    return (
+      content,
+      provider.controlAbility.canSeek,
+      provider.landscapeLeadingSpace.current,
+      provider.blurEnabled.current,
+      provider.inactiveScale.current,
+      provider.translationHighlightOnly.current,
+      provider.experimentalRichInlineFontSizeGlitching.current,
+      provider.experimentalAnnotationFontSizeGlitching.current,
+      provider.reduceMotion.current,
+      provider.richSyncThresholdMs.current,
+      provider.globalOffset,
+      provider.trackOffset,
+    );
+  }
 
   @override
   State<LyricsList> createState() => _LyricsListState();
@@ -164,8 +203,6 @@ class _LyricsListState extends State<LyricsList> {
     final lyrics = provider.lyrics;
     final metadata = provider.currentMetadata;
     final lyricsResult = provider.lyricsResult;
-    final currentIndex = provider.currentIndex;
-    final isInterlude = provider.isInterlude;
 
     if (provider.isLoading) {
       return Center(
@@ -277,120 +314,88 @@ class _LyricsListState extends State<LyricsList> {
                 }
 
                 final lyric = lyrics[index];
-                // The focus row drives scroll targeting, prerendering and the
-                // interlude; the highlight comes from the row's own time
-                // window, which can overlap its neighbours.
-                final isFocus = index == currentIndex;
-                final isPrerendered = (index - currentIndex).abs() == 1;
-                final isApproaching = index == provider.approachingIndex;
-                final distance = (index - currentIndex).toDouble();
                 // Background parts sweep too, so they need the resync feed
                 // even on a line whose main text has no word timing.
                 final hasRichInlineParts =
                     (lyric.inlineParts?.isNotEmpty ?? false) ||
                     (lyric.backgroundParts?.isNotEmpty ?? false);
                 final isBlankLine = lyric.text.trim().isEmpty;
-                // A blank row standing in for a gap keeps the interlude
-                // indicator for as long as it is the focus, whatever its own
-                // window says.
-                final isInterludeFocus = isFocus && isInterlude && isBlankLine;
-                final showInterludeIndicator =
-                    isInterludeFocus &&
-                    InterludeIndicatorHelper.shouldDisplay(
-                      provider.interludeDuration,
-                    );
-
-                // Outer shell is always _InViewportBuilder -> GestureDetector,
-                // so the row's RenderBox + GestureDetector identity survive
-                // highlight changes. A blank line always renders as a Stack
-                // with its LyricLine first and the interlude indicator, when
-                // shown, overlaid on top. The indicator then never sizes the
-                // row: entering or leaving an interlude keeps the LyricLine
-                // element, and its padding tweens like any other line instead
-                // of the row snapping between two heights (or collapsing to
-                // zero for an interlude too short to show).
-                return _InViewportBuilder(
+                return _LineStateBuilder(
                   index: index,
-                  notifier: _inViewport,
-                  builder: (context, inViewport) {
-                    return _ActiveLineBuilder(
-                      index: index,
-                      notifier: provider.activeLines,
-                      builder: (context, isActive) {
-                        final isHighlighted = isActive || isInterludeFocus;
-                        final line = hasRichInlineParts
-                            ? _RichLineResyncBridge(
-                                positionListenable:
-                                    provider.positionResyncNotifier,
-                                generationListenable:
-                                    provider.resyncGenerationNotifier,
-                                // Every sounding row plays its words, so each
-                                // active one holds a resync snapshot, as does
-                                // the approaching row.
-                                subscribeToResync:
-                                    isHighlighted || isApproaching,
-                                fallbackPosition: provider.currentPosition,
-                                builder:
-                                    (context, currentPosition, generation) {
-                                      return _buildLyricLine(
-                                        lyric: lyric,
-                                        isHighlighted: isHighlighted,
-                                        isFocus: isFocus,
-                                        isPrerendered: isPrerendered,
-                                        isApproaching: isApproaching,
-                                        distance: distance,
-                                        inViewport: inViewport,
-                                        currentPosition: currentPosition,
-                                        resyncGeneration: generation,
-                                      );
-                                    },
-                              )
-                            : _buildLyricLine(
-                                lyric: lyric,
-                                isHighlighted: isHighlighted,
-                                isFocus: isFocus,
-                                isPrerendered: isPrerendered,
-                                isApproaching: isApproaching,
-                                distance: distance,
-                                inViewport: inViewport,
-                                currentPosition: provider.currentPosition,
-                              );
-                        return GestureDetector(
-                          onDoubleTap: provider.controlAbility.canSeek
-                              ? () {
-                                  widget.onLineSeek?.call(index);
-                                  provider.seek(lyric.startTime);
-                                }
-                              : null,
-                          behavior: HitTestBehavior.translucent,
-                          child: isBlankLine
-                              ? Stack(
-                                  children: [
-                                    line,
-                                    if (showInterludeIndicator)
-                                      Positioned.fill(
-                                        child: ValueListenableBuilder<Duration>(
-                                          valueListenable:
-                                              provider.currentPositionNotifier,
-                                          builder: (context, currentPosition, _) {
-                                            return RepaintBoundary(
-                                              child: InterludeIndicator(
-                                                progress: provider
-                                                    .interludeProgressForPosition(
-                                                      currentPosition,
-                                                    ),
-                                                duration:
-                                                    provider.interludeDuration,
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                  ],
-                                )
-                              : line,
+                  provider: provider,
+                  viewport: _inViewport,
+                  builder: (context, state) {
+                    final isInterludeFocus =
+                        isBlankLine && state.focus && provider.isInterlude;
+                    final showInterludeIndicator =
+                        isInterludeFocus &&
+                        InterludeIndicatorHelper.shouldDisplay(
+                          provider.interludeDuration,
                         );
-                      },
+                    final isHighlighted = state.active || isInterludeFocus;
+                    Widget buildLine(Duration position, int generation) =>
+                        _buildLyricLine(
+                          lyric: lyric,
+                          isHighlighted: isHighlighted,
+                          isFocus: state.focus,
+                          isPrerendered: state.adjacent,
+                          isApproaching: state.approaching,
+                          distance: (index - provider.currentIndex).toDouble(),
+                          inViewport: state.inViewport,
+                          currentPosition: position,
+                          resyncGeneration: generation,
+                        );
+                    final line = hasRichInlineParts
+                        ? _RichLineResyncBridge(
+                            positionListenable: provider.positionResyncNotifier,
+                            generationListenable:
+                                provider.resyncGenerationNotifier,
+                            // Every sounding row plays its words, so each
+                            // active one holds a resync snapshot, as does
+                            // the approaching row.
+                            subscribeToResync:
+                                isHighlighted || state.approaching,
+                            fallbackPosition: provider.currentPosition,
+                            builder: (_, position, generation) =>
+                                buildLine(position, generation),
+                          )
+                        : buildLine(provider.currentPosition, 0);
+                    // Keep the blank line mounted while the interlude comes and
+                    // goes. The overlay must never contribute to row height.
+                    return GestureDetector(
+                      onDoubleTap: provider.controlAbility.canSeek
+                          ? () {
+                              widget.onLineSeek?.call(index);
+                              provider.seek(lyric.startTime);
+                            }
+                          : null,
+                      behavior: HitTestBehavior.translucent,
+                      child: isBlankLine
+                          ? Stack(
+                              children: [
+                                line,
+                                if (showInterludeIndicator)
+                                  Positioned.fill(
+                                    child: ValueListenableBuilder<Duration>(
+                                      valueListenable:
+                                          provider.currentPositionNotifier,
+                                      builder: (context, currentPosition, _) {
+                                        return RepaintBoundary(
+                                          child: InterludeIndicator(
+                                            progress: provider
+                                                .interludeProgressForPosition(
+                                                  currentPosition,
+                                                ),
+                                            duration:
+                                                provider.interludeDuration,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                              ],
+                            )
+                          : line,
                     );
                   },
                 );
@@ -1257,124 +1262,90 @@ class _InViewportNotifier extends ChangeNotifier {
   }
 }
 
-/// Builds [builder] with whether [index]'s own time window covers the current
-/// position, rebuilding only when that flag flips for this row.
-///
-/// Lines may overlap, so several rows are active at once and the membership
-/// changes without the provider notifying (a tick that only closes one row's
-/// window). The row hears [ActiveLineSet] itself, so the list does not rebuild
-/// for it.
-class _ActiveLineBuilder extends StatefulWidget {
-  final int index;
-  final ActiveLineSet notifier;
-  final Widget Function(BuildContext context, bool isActive) builder;
+typedef _LineState = ({
+  bool active,
+  bool approaching,
+  bool focus,
+  bool adjacent,
+  bool inViewport,
+  int? distance,
+});
 
-  const _ActiveLineBuilder({
+/// Active windows can close between focus changes. Listen to both signals
+/// and the viewport, then rebuild only when this row's inputs change.
+class _LineStateBuilder extends StatefulWidget {
+  const _LineStateBuilder({
     required this.index,
-    required this.notifier,
+    required this.provider,
+    required this.viewport,
     required this.builder,
   });
 
+  final int index;
+  final LyricsProvider provider;
+  final _InViewportNotifier viewport;
+  final Widget Function(BuildContext context, _LineState state) builder;
+
   @override
-  State<_ActiveLineBuilder> createState() => _ActiveLineBuilderState();
+  State<_LineStateBuilder> createState() => _LineStateBuilderState();
 }
 
-class _ActiveLineBuilderState extends State<_ActiveLineBuilder> {
-  late bool _isActive;
+class _LineStateBuilderState extends State<_LineStateBuilder> {
+  late _LineState _state;
+  late Listenable _changes;
+
+  _LineState _read() {
+    final provider = widget.provider;
+    final index = widget.index;
+    final distance = index - provider.currentIndex;
+    final inViewport = widget.viewport.contains(index);
+    return (
+      active: provider.activeLines.contains(index),
+      approaching: provider.approachingIndex == index,
+      focus: distance == 0,
+      adjacent: distance.abs() == 1,
+      inViewport: inViewport,
+      distance: inViewport ? distance : null,
+    );
+  }
+
+  void _subscribe() {
+    _changes = Listenable.merge([
+      widget.provider,
+      widget.provider.activeLines,
+      widget.viewport,
+    ])..addListener(_handleChanged);
+  }
 
   @override
   void initState() {
     super.initState();
-    _isActive = widget.notifier.contains(widget.index);
-    widget.notifier.addListener(_handleChanged);
+    _state = _read();
+    _subscribe();
   }
 
   @override
-  void didUpdateWidget(covariant _ActiveLineBuilder oldWidget) {
+  void didUpdateWidget(covariant _LineStateBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.notifier != widget.notifier ||
-        oldWidget.index != widget.index) {
-      oldWidget.notifier.removeListener(_handleChanged);
-      widget.notifier.addListener(_handleChanged);
-      _isActive = widget.notifier.contains(widget.index);
+    if (oldWidget.provider != widget.provider ||
+        oldWidget.viewport != widget.viewport) {
+      _changes.removeListener(_handleChanged);
+      _subscribe();
     }
+    _state = _read();
   }
 
   @override
   void dispose() {
-    widget.notifier.removeListener(_handleChanged);
+    _changes.removeListener(_handleChanged);
     super.dispose();
   }
 
   void _handleChanged() {
-    final next = widget.notifier.contains(widget.index);
-    if (next == _isActive) return;
-    setState(() {
-      _isActive = next;
-    });
+    final next = _read();
+    if (_state != next) setState(() => _state = next);
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _isActive);
-}
-
-/// Builds [builder] with a fresh boolean indicating whether [index] is in the
-/// current viewport, rebuilding only when that boolean flips for this index.
-class _InViewportBuilder extends StatefulWidget {
-  final int index;
-  final _InViewportNotifier notifier;
-  final Widget Function(BuildContext context, bool inViewport) builder;
-
-  const _InViewportBuilder({
-    required this.index,
-    required this.notifier,
-    required this.builder,
-  });
-
-  @override
-  State<_InViewportBuilder> createState() => _InViewportBuilderState();
-}
-
-class _InViewportBuilderState extends State<_InViewportBuilder> {
-  late bool _inViewport;
-
-  @override
-  void initState() {
-    super.initState();
-    _inViewport = widget.notifier.contains(widget.index);
-    widget.notifier.addListener(_handleChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _InViewportBuilder oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.notifier != widget.notifier ||
-        oldWidget.index != widget.index) {
-      oldWidget.notifier.removeListener(_handleChanged);
-      widget.notifier.addListener(_handleChanged);
-      final next = widget.notifier.contains(widget.index);
-      if (next != _inViewport) {
-        _inViewport = next;
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.notifier.removeListener(_handleChanged);
-    super.dispose();
-  }
-
-  void _handleChanged() {
-    final next = widget.notifier.contains(widget.index);
-    if (next == _inViewport) return;
-    setState(() {
-      _inViewport = next;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return widget.builder(context, _inViewport);
-  }
+  Widget build(BuildContext context) => widget.builder(context, _state);
 }

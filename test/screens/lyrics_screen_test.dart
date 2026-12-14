@@ -372,6 +372,7 @@ class _MutableTrackLyricsProvider extends _ScreenTestLyricsProvider {
     isSynced: false,
   );
   int _index = -1;
+  int _approaching = -1;
   bool _loading = true;
 
   @override
@@ -382,6 +383,14 @@ class _MutableTrackLyricsProvider extends _ScreenTestLyricsProvider {
 
   @override
   int get currentIndex => _index;
+
+  @override
+  int get approachingIndex => _approaching;
+
+  void approach(int index) {
+    _approaching = index;
+    notifyListeners();
+  }
 
   @override
   bool get isLoading => _loading;
@@ -397,6 +406,7 @@ class _MutableTrackLyricsProvider extends _ScreenTestLyricsProvider {
   @override
   Future<void> seek(Duration position) async {
     _index = _lyrics.lastIndexWhere((lyric) => lyric.startTime <= position);
+    _approaching = -1;
     showOnly(_index);
     notifyListeners();
   }
@@ -518,6 +528,78 @@ List<String> _recordLineBuilds() {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final size in const [Size(390, 844), Size(1440, 900)]) {
+    testWidgets('line transitions keep the positioned list at $size', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      LocaleSettings.setLocaleSync(AppLocale.en);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final provider = _MutableTrackLyricsProvider();
+      addTearDown(provider.dispose);
+      provider.setTrack(
+        List.generate(
+          120,
+          (index) => Lyric(
+            startTime: Duration(seconds: index),
+            text: 'Line $index',
+          ),
+        ),
+        index: 60,
+      );
+      provider.activeLines.update({59, 60});
+      await tester.pumpWidget(_buildHarness(provider));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      final list = find.byType(ScrollablePositionedList);
+      final initialList = tester.widget<ScrollablePositionedList>(list);
+      final rows = find.byType(LyricLine, skipOffstage: false);
+      LyricLine row(int index) => tester
+          .widgetList<LyricLine>(rows)
+          .singleWhere((line) => line.lyric.text == 'Line $index');
+      expect(
+        tester.widgetList<LyricLine>(rows).any((line) => !line.inViewport),
+        isTrue,
+      );
+      expect(row(59).isHighlighted, isTrue);
+      final builds = _recordLineBuilds();
+      provider.showOnly(60);
+      await tester.pump();
+      expect(builds, ['Line 59']);
+      expect(row(59).isHighlighted, isFalse);
+
+      builds.clear();
+      provider.setTrayEnabled(true);
+      await tester.pump();
+      expect(builds, isEmpty);
+
+      provider.approach(61);
+      await tester.pump();
+      expect(builds, ['Line 61']);
+      expect(row(61).isApproaching, isTrue);
+      expect(tester.widget(list), same(initialList));
+
+      builds.clear();
+      await provider.seek(const Duration(seconds: 61));
+      await tester.pump();
+      expect(tester.widget(list), same(initialList));
+      final buffered = tester
+          .widgetList<LyricLine>(rows)
+          .where((line) => line.inViewport)
+          .map((line) => line.lyric.text);
+      expect(builds, unorderedEquals(buffered));
+      expect(row(60).isFocus, isFalse);
+      expect(row(61).isFocus, isTrue);
+      expect(row(61).isApproaching, isFalse);
+      expect(row(62).isPrerendered, isTrue);
+      expect(row(59).isPrerendered, isFalse);
+    });
+  }
 
   testWidgets('scrubbing previews the position without rebuilding lyrics', (
     tester,

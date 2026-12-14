@@ -312,23 +312,25 @@ class _LyricsScreenState extends State<LyricsScreen> {
                     blendMode: BlendMode.dstIn,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 1),
-                      // LyricsList reads many provider fields directly inside
-                      // its own build; wrap it in a Consumer so it rebuilds
-                      // on provider notifications without dragging the rest
-                      // of the screen with it.
-                      child: Consumer<LyricsProvider>(
-                        builder: (context, p, _) => LyricsList(
-                          provider: p,
-                          itemScrollController: _itemScrollController,
-                          itemPositionsListener: _itemPositionsListener,
-                          isManualScrolling: _isManualScrolling,
-                          onUserInteraction: _handleUserInteraction,
-                          onLineSeek: (index) {
-                            _pendingAnimatedSeekIndex = index;
-                          },
-                          onViewportResized: () => _resnapToCurrentIndex(p),
-                          onPositionedListMounted: _handlePositionedListMounted,
-                        ),
+                      child: Selector<LyricsProvider, Record>(
+                        selector: (_, p) => LyricsList.displayInputs(p),
+                        shouldRebuild: (previous, next) => previous != next,
+                        builder: (context, _, _) {
+                          final p = context.read<LyricsProvider>();
+                          return LyricsList(
+                            provider: p,
+                            itemScrollController: _itemScrollController,
+                            itemPositionsListener: _itemPositionsListener,
+                            isManualScrolling: _isManualScrolling,
+                            onUserInteraction: _handleUserInteraction,
+                            onLineSeek: (index) {
+                              _pendingAnimatedSeekIndex = index;
+                            },
+                            onViewportResized: () => _resnapToCurrentIndex(p),
+                            onPositionedListMounted:
+                                _handlePositionedListMounted,
+                          );
+                        },
                       ),
                     ),
                   ),
