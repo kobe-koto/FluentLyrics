@@ -9,11 +9,11 @@ import 'package:fluent_lyrics/providers/active_line_set.dart';
 import 'package:fluent_lyrics/providers/lyrics_provider.dart';
 import 'package:fluent_lyrics/screens/lyrics_screen.dart';
 import 'package:fluent_lyrics/services/lyrics_service.dart';
-import 'package:fluent_lyrics/widgets/lyric_line.dart';
 import 'package:fluent_lyrics/services/media_service.dart';
 import 'package:fluent_lyrics/services/providers/lyrics_cache_service.dart';
 import 'package:fluent_lyrics/services/settings_service.dart';
 import 'package:fluent_lyrics/widgets/line_wide_lyric.dart';
+import 'package:fluent_lyrics/widgets/lyric_line.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -377,6 +377,25 @@ class _MutableTrackLyricsProvider extends _ScreenTestLyricsProvider {
   int _index = -1;
   int _approaching = -1;
   bool _loading = true;
+  Setting<double>? _fontSize;
+
+  @override
+  Setting<double> get fontSize => _fontSize ?? super.fontSize;
+
+  @override
+  void setFontSize(double size) {
+    _fontSize = Setting(
+      current: size,
+      defaultValue: super.fontSize.defaultValue,
+      changed: size != super.fontSize.defaultValue,
+    );
+    notifyListeners();
+  }
+
+  void setSource(String source) {
+    _result = _result.copyWith(source: source);
+    notifyListeners();
+  }
 
   @override
   List<Lyric> get lyrics => _lyrics;
@@ -643,6 +662,29 @@ void main() {
       checkViewportBuffer();
     });
   }
+
+  testWidgets('font and credit updates reach an unchanged lyrics list', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    final provider = _MutableTrackLyricsProvider();
+    addTearDown(provider.dispose);
+    final lyrics = [Lyric(startTime: Duration.zero, text: 'Line')];
+    provider.setTrack(lyrics);
+    await tester.pumpWidget(_buildHarness(provider));
+    await tester.pump();
+    LyricLine row() => tester.widget<LyricLine>(find.byType(LyricLine));
+    expect(row().fontSize, 42);
+
+    provider.setFontSize(32);
+    await tester.pump();
+    expect(row().fontSize, 32);
+    provider.setSource('Updated source');
+    await tester.pump();
+    expect(find.text('Updated source'), findsOneWidget);
+    expect(provider.lyrics, same(lyrics));
+  });
 
   testWidgets('scrubbing previews the position without rebuilding lyrics', (
     tester,

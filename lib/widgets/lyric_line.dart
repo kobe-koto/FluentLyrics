@@ -108,11 +108,11 @@ class LyricLine extends StatelessWidget {
     required this.isPlaying,
     this.resyncGeneration = 0,
     this.listPosition,
-    double distance = 0,
+    this._distance = 0,
     this.isManualScrolling = false,
     this.blurEnabled = true,
     this.inViewport = true,
-  }) : _distance = distance;
+  });
 
   @override
   Widget build(BuildContext context) {
