@@ -130,6 +130,7 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`. Manual dispatch can bui
 3. Rewrites `pubspec.yaml` `version:` in the build job only.
 4. Syncs OpenCC assets.
 5. Builds Linux x64 and arm64, Android, and macOS.
+   The macOS job uses the ARM64 Linux Xcode guest for both the ARM64 build and the x86_64 cross-build, so it does not wait for a hosted macOS runner.
 6. Publishes GitHub Release notes from `tool/generate-release-notes.sh` and `tool/downloads-template.md`.
 
 Do not bump `pubspec.yaml` version on a normal feature commit. Tag releases as `v0.0.N+N` matching the `rN` revision.

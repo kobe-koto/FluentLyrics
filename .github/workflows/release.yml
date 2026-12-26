@@ -332,43 +332,80 @@ jobs:
   build-macos:
     needs: [prepare-version, prepare-kanji-readings]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'Release Unstable' || inputs.build_macos }}
-    # One single-arch app per architecture, both on Apple Silicon runners. The
-    # x86_64 slice is cross-compiled on the M1 runner (its fast cores beat the
-    # slow Intel runners even cross-compiling), so the two legs run in parallel
-    # instead of building a universal binary serially on one machine. We ship
-    # two per-arch zips rather than lipo-merging into a universal bundle, which
-    # avoids a fragile re-sign/merge step. FLUTTER_XCODE_ARCHS thins the
-    # app/Dart code to this arch; plugin/native-asset dylibs stay universal
-    # (Flutter does not forward the arch to native-assets hooks yet), so each
-    # zip still runs on its target Mac.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-          - arch: x86_64
-    runs-on: macos-latest
-    timeout-minutes: 60
-    # Job-level so the signing step's `if` can test it; GitHub forbids reading
-    # secrets.* directly in an `if`. Empty when the secret is unset.
-    env:
-      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+    # The ARM64 guest can also cross-compile x86_64, so both release zips use
+    # the readily available Linux ARM runner instead of waiting for macOS.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: subosito/flutter-action@v2
+      - name: Set up Apple Xcode guest on Linux ARM64
+        id: xcode
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@4128c13e6344aef00dc7abdf9978a994eb312c2b
         with:
-          channel: master
-          flutter-version: stable
-          cache: false
+          work-dir: /tmp/idroid-work
+          mount-workspace: 'false'
+          enable-network: 'true'
+          toolchain-mode: release
+          toolchain-tag: toolchain-v1
+          toolchain-asset: xcode-27.0-ios27.1-trimmed.tar.zst
 
-      - name: Predownload flutter artifacts
-        run: flutter doctor -v
+      - name: Install Flutter and build tools into the macOS guest
+        env:
+          ROOTFS: ${{ steps.xcode.outputs.root }}
+        run: |
+          set -euo pipefail
+          flutter_archive="$RUNNER_TEMP/flutter-3.50.3-macos.zip"
+          cmake_archive="$RUNNER_TEMP/cmake-4.5.1-macos-universal.tar.gz"
+          curl -fL --retry 4 --retry-all-errors \
+            'https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_3.50.3-stable.zip' \
+            -o "$flutter_archive"
+          printf '%s  %s\n' \
+            '2a6c9fef5472d4edf8ca56ac32ba9b09220146c10e07ca219cd4b7d65cb981ae' \
+            "$flutter_archive" | sha256sum -c -
+          mkdir -p "$ROOTFS/work" "$ROOTFS/Applications"
+          unzip -q "$flutter_archive" -d "$ROOTFS/work"
+          curl -fL --retry 4 --retry-all-errors \
+            'https://cmake.org/files/v4.5/cmake-4.5.1-macos-universal.tar.gz' \
+            -o "$cmake_archive"
+          printf '%s  %s\n' \
+            'e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d' \
+            "$cmake_archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/cmake"
+          tar -xzf "$cmake_archive" -C "$RUNNER_TEMP/cmake"
+          cmake_app="$(find "$RUNNER_TEMP/cmake" -type d -name CMake.app -print -quit)"
+          test -n "$cmake_app"
+          cp -R "$cmake_app" "$ROOTFS/Applications/CMake.app"
+          rm -f "$flutter_archive" "$cmake_archive"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 \
+            'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip' \
+            -o ninja.zip
+          printf '%s  %s\n' \
+            'c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b' \
+            ninja.zip | sha256sum -c -
+          unzip -q ninja.zip -d "$ROOTFS/work/bin"
+          curl -fsSL --retry 3 \
+            'https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.arm64_big_sur.bottle.tar.gz' \
+            -o ruby.tar.gz
+          printf '%s  %s\n' \
+            '20fa657858e44a4b39171d6e4111f8a9716eb62a78ebbd1491d94f90bb7b830a' \
+            ruby.tar.gz | sha256sum -c -
+          tar -xzf ruby.tar.gz -C "$ROOTFS/work"
+          df -h /tmp/idroid-work
 
-      - name: Get flutter dependencies
-        run: flutter pub get
+      - name: Sync OpenCC assets
+        run: ./tool/sync_opencc_assets.sh
+
+      # Produced once per run by the prepare-kanji-readings job above.
+      - name: Download kanji readings
+        uses: actions/download-artifact@v8
+        with:
+          name: kanji-readings
+          path: assets/kanji_readings
 
       - name: Set release version
         env:
@@ -377,103 +414,77 @@ jobs:
           version="${VERSION#v}"
           VERSION="$version" perl -0pi -e 's/^version: .*/version: $ENV{VERSION}/m' pubspec.yaml
 
-      - name: Install OpenCC build tools
-        run: brew install cmake ninja
-
-      - name: Prepare MediaRemote adapter
-        run: ./tool/macos_prepare_mediaremote_adapter.sh
-
-      - name: Sync OpenCC assets
-        run: ./tool/sync_opencc_assets.sh
-
-      # Produced once per run by the prepare-kanji-readings job.
-      - name: Download kanji readings
-        uses: actions/download-artifact@v8
-        with:
-          name: kanji-readings
-          path: assets/kanji_readings
-
-      # Import one fixed self-signed code-signing cert so the app has a stable
-      # signing identity across releases. It is NOT notarized, so first launch
-      # still shows Gatekeeper's "Apple cannot verify" prompt once; but because
-      # every release reuses the same cert, macOS recognizes an updated build as
-      # the already-approved app and does not re-prompt on update. Skipped when
-      # the secret is absent, leaving the ad-hoc "-" identity in place.
-      - name: Import signing certificate
-        id: signing
-        if: ${{ env.MACOS_CERT_P12 != '' }}
+      - name: Prepare macOS guest workspace and signing files
         env:
+          ROOTFS: ${{ steps.xcode.outputs.root }}
+          RELEASE_VERSION: ${{ needs.prepare-version.outputs.build_version }}
+        run: |
+          set -euo pipefail
+          cp -aT "$GITHUB_WORKSPACE" "$ROOTFS/work/workspace"
+          printf '%s' "$RELEASE_VERSION" > "$ROOTFS/work/release-version"
+
+      # The existing self-signed identity remains stable across releases but is
+      # not notarized, matching the previous native-runner build. If unset, the
+      # guest leaves Flutter's ad-hoc signature in place.
+      - name: Check whether macOS signing is configured
+        id: signing
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'Release Unstable' }}
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+        run: |
+          if [ -n "$MACOS_CERT_P12" ]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Stage macOS signing certificate for guest
+        if: ${{ steps.signing.outputs.available == 'true' }}
+        env:
+          ROOTFS: ${{ steps.xcode.outputs.root }}
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
         run: |
-          cert_path="$RUNNER_TEMP/signing.p12"
-          keychain_path="$RUNNER_TEMP/build.keychain-db"
-          echo "$MACOS_CERT_P12" | base64 --decode > "$cert_path"
-          security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$keychain_path"
-          security set-keychain-settings -lut 21600 "$keychain_path"
-          security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$keychain_path"
-          security import "$cert_path" -P "$MACOS_CERT_PASSWORD" \
-            -A -t cert -f pkcs12 -k "$keychain_path" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: \
-            -k "$MACOS_KEYCHAIN_PASSWORD" "$keychain_path" >/dev/null
-          # Prepend our keychain to the search list so codesign finds the identity.
-          security list-keychains -d user -s "$keychain_path" \
-            $(security list-keychains -d user | sed 's/[[:space:]]*"//g')
-          # No -v: a self-signed cert is untrusted, so `-v` (valid only) hides
-          # it, but codesign can still sign with it (trust gates verification,
-          # not signing). Grab the name from the numbered identity line.
-          identity=$(security find-identity -p codesigning "$keychain_path" \
-            | awk -F '"' '/^[[:space:]]*[0-9]+\)/{print $2; exit}')
-          if [ -z "$identity" ]; then
-            echo "No code-signing identity found in the imported keychain." >&2
-            security find-identity -p codesigning "$keychain_path" >&2 || true
-            exit 1
-          fi
-          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          umask 077
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$ROOTFS/work/macos-signing.p12"
+          printf '%s' "$MACOS_CERT_PASSWORD" > "$ROOTFS/work/macos-signing-password"
+          printf '%s' "$MACOS_KEYCHAIN_PASSWORD" > "$ROOTFS/work/macos-keychain-password"
 
-      - name: Build macOS
+      - name: Build macOS architectures in the Apple Silicon guest
         env:
-          RELEASE_VERSION: ${{ needs.prepare-version.outputs.build_version }}
-          # Per-arch so the two legs' symbol files do not collide when the
-          # release job merges every *-debug-symbols* artifact into one tree.
-          DEBUG_SYMBOLS_DIR: ${{ github.workspace }}/debug-symbols/macos-${{ matrix.arch }}
-          # Flutter forwards FLUTTER_XCODE_<SETTING> to xcodebuild. Pin ARCHS to
-          # this leg's arch and turn off the universal default so only one slice
-          # of the app/Dart code is compiled.
-          FLUTTER_XCODE_ARCHS: ${{ matrix.arch }}
-          FLUTTER_XCODE_ONLY_ACTIVE_ARCH: 'NO'
-          # Empty when no cert secret is set, so the project's ad-hoc "-" stays.
-          # bundle_mediaremote_adapter.sh reads EXPANDED_CODE_SIGN_IDENTITY, so the
-          # framework gets signed with the same identity.
-          FLUTTER_XCODE_CODE_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
-          FLUTTER_XCODE_CODE_SIGN_STYLE: ${{ steps.signing.outputs.identity && 'Manual' || '' }}
+          ROOTFS: ${{ steps.xcode.outputs.root }}
+          IKERNEL: ${{ steps.xcode.outputs.ikernel }}
+          GUEST_RUNNER: ${{ steps.xcode.outputs.runner }}
         run: |
-          mkdir -p "$DEBUG_SYMBOLS_DIR"
-          flutter build macos --release --split-debug-info="$DEBUG_SYMBOLS_DIR"
-          version_string="${RELEASE_VERSION#v}"
-          version_name="${version_string%%+*}"
-          app_path="build/macos/Build/Products/Release/Fluent Lyrics.app"
-          [ -d "$app_path" ] || {
-            echo "macOS app bundle was not produced." >&2
-            exit 1
-          }
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent "$app_path" "dist/fluent_lyrics-${version_name}-macos-${{ matrix.arch }}.zip"
+          set -euo pipefail
+          "$GUEST_RUNNER" \
+            --root "$ROOTFS" \
+            --ikernel "$IKERNEL" \
+            --timeout 7200 \
+            -- /bin/bash /work/workspace/tool/build_macos_guest.sh
+          cp -a "$ROOTFS/work/workspace/dist" .
+          cp -a "$ROOTFS/work/workspace/debug-symbols" .
 
-      - name: Upload macOS artifacts
+      - name: Upload macOS ARM64 artifact
         uses: actions/upload-artifact@v7
         with:
-          name: macos-dist-${{ matrix.arch }}
-          path: dist/**/*
+          name: macos-dist-arm64
+          path: dist/*-macos-arm64.zip
+          if-no-files-found: error
+
+      - name: Upload macOS x86_64 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-dist-x86_64
+          path: dist/*-macos-x86_64.zip
+          if-no-files-found: error
 
       - name: Upload macOS debug symbols
         uses: actions/upload-artifact@v7
         with:
-          name: macos-debug-symbols-${{ matrix.arch }}
+          name: macos-debug-symbols
           path: debug-symbols
           if-no-files-found: error
-
   release:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'Release Unstable' }}
     # The platform builds run in parallel with `test`; only this publish job
