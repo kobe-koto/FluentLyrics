@@ -221,8 +221,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: arm64
-            runner: ubuntu-24.04-arm
           - arch: x86_64
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
@@ -231,7 +229,9 @@ jobs:
     # across a per-ABI matrix was tried, but with cnativeapi skipped on Android
     # (see pubspec hooks.user_defines) the remaining per-ABI work is cheap
     # (~7s/ABI measured), so a matrix only re-paid the fixed build + runner
-    # setup cost three times for no wall-time gain.
+    # setup cost three times for no wall-time gain. AGP 9.5 has ARM64 AAPT2,
+    # but Flutter's Android gen_snapshot and the pinned NDK host tools are
+    # still Linux x86_64-only, so a fully native ARM64 host build cannot pass.
     steps:
       - uses: actions/checkout@v7
         with:

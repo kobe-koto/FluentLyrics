@@ -59,7 +59,7 @@ dart run build_runner build --delete-conflicting-outputs  # after Isar schema ed
 
 Analyzer config is `analysis_options.yaml` (`package:flutter_lints` plus `prefer_single_quotes`). `experimental_member_use` is ignored because Isar needs it. Format changed Dart with `dart format` on the files you touched. Do not reformat unrelated files.
 
-Known-good local SDK is Flutter 3.50.0 / Dart 3.14.0 (constraint in `pubspec.yaml` is `sdk: ^3.13.0` and Flutter `>=3.47.0`). Android uses Gradle 9.6.0, AGP 9.5.3, and Kotlin 2.4.20. AGP 9.5 supplies a native linux_arm64 AAPT2 artifact, which allows Android release builds on Linux ARM64. Leave `android.builtInKotlin=false` and `android.newDsl=false` until every plugin has migrated. CI installs Flutter stable and runs `flutter test` on push, pull request, and before release builds. There is no committed FVM pin.
+Known-good local SDK is Flutter 3.50.0 / Dart 3.14.0 (constraint in `pubspec.yaml` is `sdk: ^3.13.0` and Flutter `>=3.47.0`). Android uses Gradle 9.6.0, AGP 9.5.3, and Kotlin 2.4.20. AGP 9.5 supplies a native linux_arm64 AAPT2 artifact, but Flutter's Android `gen_snapshot` and the pinned NDK host tools are still Linux x86_64-only, so Android release CI runs on x86_64. Leave `android.builtInKotlin=false` and `android.newDsl=false` until every plugin has migrated. CI installs Flutter stable and runs `flutter test` on push, pull request, and before release builds. There is no committed FVM pin.
 
 ## Conventions
 

@@ -8,7 +8,7 @@ Contributor and agent setup for Fluent Lyrics. Product install instructions stay
 - Dart (shipped with Flutter).
 - CMake, Ninja, and a C/C++ toolchain for the vendored OpenCC build.
 - Linux: GTK 3, X11/Xi development files, libsecret, and the usual Flutter Linux deps (`clang`, `ninja`, `pkg-config`, `libgtk-3-dev`, `libx11-dev`, `libxi-dev`, `liblzma-dev`, `libsecret-1-dev`). The tray uses a D-Bus StatusNotifierItem backend; GNOME may need its AppIndicator extension to display the icon. Runtime needs `libsecret-1-0` and an unlocked secret service (GNOME Keyring or KWallet) to save an API key or Musixmatch token.
-- Android: SDK, NDK (`flutter.ndkVersion`), Java 17 language level. CI builds with Java 21. `minSdk` is 24, `compileSdk` / `targetSdk` are 36. The wrapper is Gradle 9.6.0 with Android Gradle Plugin 9.5.3 and Kotlin 2.4.20. AGP 9.5 adds the linux_arm64 AAPT2 Maven classifier, so Android release builds can run natively on Linux ARM64 runners.
+- Android: SDK, NDK (`flutter.ndkVersion`), Java 17 language level. CI builds with Java 21. `minSdk` is 24, `compileSdk` / `targetSdk` are 36. The wrapper is Gradle 9.6.0 with Android Gradle Plugin 9.5.3 and Kotlin 2.4.20. AGP 9.5 provides a native Linux ARM64 AAPT2, but Flutter's Android `gen_snapshot` and the pinned NDK host tools are still Linux x86_64-only; Android release CI therefore runs on x86_64.
 - macOS: Xcode, plus a prepared MediaRemote adapter. There is no maintainer Mac, so treat macOS changes as untested unless someone ran them.
 
 Windows and iOS are out of scope. See [AGENTS.md](../AGENTS.md).
